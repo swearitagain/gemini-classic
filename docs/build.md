@@ -1,0 +1,38 @@
+# 构建与检查
+
+## 构建安装器
+
+在 Windows x64 使用 Python 3.11 以上版本和 .NET Framework 4.8 的 C# 编译器。准备独立工作目录。请勿直接以正在游玩的游戏目录作为测试目标。
+
+- `.local/runtime` 放 Python 3.14.3 x64 嵌入版，保留官方运行库和 LICENSE.txt。实际装入程序的文件由 [build.py](../build.py) 中的 RUNTIME 指定。
+- `.local/references/beta8/Launcher/App` 和 `.local/references/beta9/Launcher/App` 分别放对应启动器的完整本地参考副本。构建时核对 [版本摘要](../src/versions.json)，只用作编译引用。
+- [publisher.xml](../src/publisher.xml) 只含配套公钥。构建完整版本时需自备发布者签名且版本匹配的离线包及语音许可。
+
+在仓库根目录运行以下 PowerShell 命令。
+
+```powershell
+python -B -X utf8 build.py --runtime .local/runtime --references .local/references
+python -B -X utf8 build.py --runtime .local/runtime --references .local/references --pack .local/Gemini.gmpack --notice .local/voice-license.md
+```
+
+两条命令独立。第一条生成纯程序，第二条生成带资源的完整程序。产物位于 `dist`。程序启动时把内置运行库解到随机临时目录，退出时清理本次创建的文件。用户选择的皮肤包只作为数据读取。构建脚本会将开发后端模板切换到发布模式，安装时再次验证签名和载荷摘要。
+
+## 验证
+
+[Inspect.cs](../tests/Inspect.cs) 读取成品资源，在隐藏窗口上模拟界面状态，检查按钮和三档缩放。按顺序传入 EXE、全新检查输出目录和可选的测试 App 目录。只读检测结果与真实安装流程分别验证。
+
+```powershell
+$csc = Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+& $csc /nologo /platform:x64 /codepage:65001 /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll /out:dist\Inspect.exe tests\Inspect.cs
+& .\dist\Inspect.exe .\dist\Gemini-Installer-v0.3.5.exe .local\public-inspection
+& .\dist\Inspect.exe .\dist\Gemini-Full-v0.3.5.exe .local\full-inspection
+```
+
+[roundtrip.py](../tests/roundtrip.py) 需要仅用于测试的独立夹具。根目录含 `Game` 和 `beta8`、`beta9` 两个参考副本。Game 内需有零字节 nightreign.exe 和自备的本地压缩组件。每个副本的 Launcher/App 下放零字节 NightreignModLauncher.exe、.gemini-test 标记、对应程序集与原生组件，并使用独立的测试姿态配置。保留基础 profiles 表项，不带真实玩家资料。
+
+```powershell
+python -B -X utf8 tests/roundtrip.py --decoded .local/full-inspection/decoded --fixture .local/fixtures --beta 8 --report .local/result8.json
+python -B -X utf8 tests/roundtrip.py --decoded .local/full-inspection/decoded --fixture .local/fixtures --beta 9 --prior .local/prior.gmpack --report .local/result9.json
+```
+
+测试会复制夹具到一次性目录，再分别模拟进程占用和空闲，调用真实导入组件。覆盖第 1 格全新安装、第 10 格原地升级、语音补装、冲突、满槽、签名拒绝、姿态修复、部件修复、卸载与撤销。测试脚本不打入安装器。

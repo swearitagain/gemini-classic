@@ -1,0 +1,15 @@
+{
+  "beta": 8,
+  "passed": [
+    "running game blocks writes",
+    "all 30 slots occupied",
+    "same-name conflict",
+    "native install + repeat check at slot 1",
+    "voice opt-out followed by voice-only add",
+    "restore pose registration",
+    "active voice protected",
+    "uninstall, preserve unrelated entries and undo",
+    "bad signature rejected"
+  ],
+  "live": false
+}
