@@ -1,7 +1,12 @@
 Gemini 皮肤安装器
 https://github.com/swearitagain/gemini-classic
 
-这是适用于基米整合包的个人制作工具。公开版需要另选同一项目签名的 .gmpack 文件，完整包已随附皮肤。安装器不会下载皮肤或上传本机数据。
+这是适用于基米整合包的个人制作工具。纯安装器需要另选同一项目签名的 .gmpack 文件，完整包已随附皮肤。安装器不会下载皮肤或上传本机数据。
 软件在临时目录展开内置 Python 和安装组件，关闭后清理。管理器备份保存在当前用户的本地应用数据目录中。
-基米启动器、游戏本体、衣柜插件和游戏资源由使用者自行提供。未随公开版分发模型、贴图或录音。
+基米启动器、游戏本体、衣柜插件和游戏资源由使用者自行提供。纯安装器不含角色素材。
 Python 运行库及其依赖的许可随程序内置，可在「更多 → 关于与许可」查看。
+
+完整版为非官方同人作品，仅供非商业使用。角色设计 ZipZipPipe，模型为 dora2114 / AI Girls 3D 的 Gemini Classic，由 Tripo 生成。角色语音使用 HachiMic 哈基米预设经 AI 合成。相关权利归各自权利人所有，模型来源未确认具体文件的再分发许可。请勿将本说明当作再授权。
+https://github.com/dora2114/ai-girls-3d/blob/main/models/gemini-classic/README.md
+https://github.com/dora2114/ai-girls-3d/blob/main/NOTICE.md
+https://github.com/Hajimi0721owo/HachiMic/blob/main/presets/LICENSE.md

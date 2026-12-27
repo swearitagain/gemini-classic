@@ -27,6 +27,8 @@ class Inspect {
         var dest=Path.GetFullPath(args[1]);
         Directory.CreateDirectory(dest);
         var app=Assembly.LoadFrom(file);
+        var identity=app.GetName().Version;
+        if(identity.ToString()!="1.0.0.0")throw new Exception("Unexpected assembly version "+identity);
         var type=app.GetType("RuntimeFiles",true);var ui=app.GetType("Installer",true);
         var report=app.GetType("Report",true);var core=app.GetType("Core",true);
         var json=new JavaScriptSerializer();
@@ -50,9 +52,9 @@ class Inspect {
                 Action<string,object> set=(k,v)=>report.GetProperty(k).SetValue(r,v,null);
                 set("ok",name!="conflict");set("canInstall",name=="ready"||name=="update"||name=="blocked");
                 set("canUninstall",name=="repair"||name=="installed");set("canRepair",name=="repair");
-                set("writeBlocked",name=="blocked");set("packageVersion","0.3.8");set("gameVersion","2.8.2 beta9");
+                set("writeBlocked",name=="blocked");set("packageVersion",identity.ToString(3));set("gameVersion","2.8.2 beta9");
                 set("slot",name=="ready"?"可用第 1 格 · 7900":"第 10 格 · 7909");
-                set("installedVersion",name=="ready"?"未安装":name=="update"?"0.3.7":"0.3.8");
+                set("installedVersion",name=="ready"?"未安装":name=="update"?"0.3.8":identity.ToString(3));
                 set("status",name=="installed"?"已安装":name=="conflict"?"存在冲突":name=="repair"?"需修复":"未安装");
                 set("voiceAvailable",true);
                 set("message",name=="conflict"?"同名皮肤来自其他来源，请核对后重试。":"检测到基米更新重置了姿态登记表，点击「修复」恢复本套姿态。");

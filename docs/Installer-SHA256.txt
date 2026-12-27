@@ -1,1 +1,1 @@
-f7556bb78d1dd2fdedc79776b0052b80b969a34ff8fc5aad181966ba5af222d1  Gemini-Installer-v0.3.8.exe
+d8ea9f7274d594f0cb456971d723f7e34c71221ca00fc4076164594892f2d033  Gemini-Installer-v1.0.0.exe
