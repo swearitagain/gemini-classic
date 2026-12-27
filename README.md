@@ -1,18 +1,20 @@
-# Gemini 皮肤 1.0.1
+# Gemini 皮肤 1.0.2
 
-[下载 Windows 完整版](https://github.com/swearitagain/gemini-classic/releases/download/v1.0.1/Gemini-Full-v1.0.1.exe)  ·  [发布记录](https://github.com/swearitagain/gemini-classic/releases/tag/v1.0.1)  ·  [SHA-256](docs/Full-SHA256.txt)
+[下载 Windows 完整版](https://github.com/swearitagain/gemini-classic/releases/download/v1.0.2/Gemini-Full-v1.0.2.exe)  ·  [发布记录](https://github.com/swearitagain/gemini-classic/releases/tag/v1.0.2)  ·  [SHA-256](docs/Full-SHA256.txt)
 
 适用于《艾尔登法环 黑夜君临》基米整合包 2.8.2 beta8 和 beta9 的非官方自制皮肤。**下载一个 EXE 即可**，里面有皮肤、可选角色语音和离线管理器。无需另装 Python 或下载源码。
 
 Gemini 保留了原来的异色瞳、发型和脸型。站立和冲刺时尾巴有不同的摆幅，衣柜可独立开关星饰。战技会说「极其精准！」，还可以试试唤声泥颅「你长得很好看」。共 18 类、56 句 AI 合成短音。
 
-<img src="docs/full.png" alt="Gemini 1.0.1 完整版安装窗口，目录仅作示例" width="506">
+**1.0.2 更新**　「向下指」时有机会听到一声短促的「嗯？」。这句替换了「快来，喵！」，也可能在「向前指」和「过来」时播出。其余 55 条语音、外观与触发方式没有变化。
+
+<img src="docs/full.png" alt="Gemini 1.0.2 完整版安装窗口，目录仅作示例" width="506">
 
 ## 怎么安装
 
 1. 退出游戏和基米启动器，包括托盘里的启动器。双击安装器。
 2. 确认基米目录。没有自动找到时，选包含 `Launcher` 的文件夹，或把启动器拖进窗口。单独编译的纯安装器还需选择或拖入 `.gmpack`。
-3. 按需勾选「同时安装角色语音」。点击「一键安装」，核对目录和槽位后确认。
+3. 要使用或更新语音，勾选「同时安装角色语音」。点击「一键安装」或「更新至 1.0.2」，核对目录和槽位后确认。
 4. 进游戏按 F5，在衣柜的「自制」里选择「Gemini皮肤」。语音在「体态与声音」中另选。可从衣柜开关「星饰光晕」。
 
 ## 身高与调光
@@ -35,7 +37,7 @@ Gemini 保留了原来的异色瞳、发型和脸型。站立和冲刺时尾巴�
 
 [窗口与操作逻辑](ui/Installer.cs) · [安装和回滚](src/manager.py) · [签名核验](src/Bridge.cs.in) · [导入桥接](src/Import.cs) · [构建及测试步骤](docs/build.md)
 
-本仓库源码和纯安装器不含 Gemini 角色模型、贴图、角色配音、基米整合包文件或签名私钥。程序内置 Python 运行库，相关许可见「更多 → 关于与许可」。完整包的模型、姿态、头像和录音与 ROG Ally 上通过单人实测的 0.3.8 成品逐字节一致。已在 beta8 和 beta9 的隔离副本中验证 1.0.0 原槽升级，并在 ROG Ally 上使用 1.0.1 完成调光实测。
+本仓库源码和纯安装器不含 Gemini 角色模型、贴图、角色配音、基米整合包文件或签名私钥。程序内置 Python 运行库，相关许可见「更多 → 关于与许可」。本版在基米 2.8.2 beta9 隔离副本中完成了从 1.0.1 的原槽升级，游戏数据目录内只有语音包发生变化。在 ROG Ally 圆桌实测了「向下指」的新语音，详见[定向验证](docs/voice-1.0.2.md)。
 
 ## 已知情况
 
