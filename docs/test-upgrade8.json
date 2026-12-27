@@ -1,0 +1,24 @@
+{
+  "beta": 8,
+  "passed": [
+    "running game blocks writes",
+    "unknown launcher blocks initial import",
+    "unknown game version cannot import a skin",
+    "all 30 slots occupied",
+    "same-name conflict",
+    "native install + repeat check at slot 1",
+    "same slot upgrade and downgrade protection",
+    "upgrade preserves existing follow-hero setting byte for byte",
+    "explicit 99 percent height then undo byte for byte",
+    "return to following the current hero",
+    "foreign voice or icon after a valid installation stays protected",
+    "truncated owned stream repaired using the signed header",
+    "restore pose registration",
+    "equipped skin protected",
+    "active voice protected",
+    "exact original registry after uninstall",
+    "uninstall, preserve unrelated entries and undo",
+    "bad signature rejected"
+  ],
+  "live": false
+}

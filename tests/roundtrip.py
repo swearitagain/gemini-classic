@@ -90,10 +90,21 @@ def run(args):
             selected=9 if args.beta==9 else 0
             us.write_bytes(m.encode_user_skins(rows[:selected]))
             prev=args.prior or pack
-            c=scan(prev,voice=args.beta==9)
+            selection=data/m.HEIGHT_REL
+            selection.parent.mkdir(parents=True, exist_ok=True)
+            assert not selection.exists()
+            check_height=not args.same_version and (m.inspect_pack(pack)[0]['skin'].get('optionalHeightPercent')==99)
+            def wardrobe(c,mode):
+                plan=m.height_plan(c)
+                assert plan['mode']==mode,(plan,c['status'],c.get('runtimeMode'))
+                return plan
+            c=scan(prev,voice=args.beta==9 or bool(args.prior))
             expect(c['canInstall'] and c['freeSlot']==selected,c)
             mutate(c,'install')
-            c=scan(prev,voice=args.beta==9)
+            if check_height and not args.prior:
+                assert not selection.exists()
+                passed('new install never changes the selected outfit or hero height')
+            c=scan(prev,voice=args.beta==9 or bool(args.prior))
             expect(c['slot']==selected and c['status']=='已安装' and not c['canInstall'],c)
             passed('native install + repeat check at slot '+str(selected+1))
             if args.same_version:
@@ -113,6 +124,9 @@ def run(args):
                     assert original['skinFiles']==c['receipt']['skinFiles'] and original['poseFile']!=c['receipt']['poseFile']
                 passed('same version refresh after changed signed '+('model' if model_changed else 'pose only'))
             elif args.prior:
+                if check_height:
+                    original=('slot_layout 2\r\nshare_all 1\r\n10 -1 '+str(selected+7900)+' -1 -1 -1 -1 -1 -1 27175 -1 -1 50 0 0 0 0 0 0 0 0 100 0 0 100 100 100 -1 0\r\n').encode()
+                    selection.write_bytes(original)
                 c=scan()
                 expect(c['canInstall'] and c['slot']==selected,c)
                 mutate(c,'install')
@@ -121,7 +135,29 @@ def run(args):
                 d=scan(prev)
                 expect(not d['canInstall'] and not d['canRepair'],d)
                 passed('same slot upgrade and downgrade protection')
-            if args.beta==8:
+            if check_height:
+                if args.prior:
+                    assert selection.read_bytes()==original
+                    passed('upgrade preserves existing follow-hero setting byte for byte')
+                else:
+                    assert not selection.exists()
+                    selection.write_bytes(('slot_layout 2\nshare_all 1\n10 -1 '+str(selected+7900)+' -1 -1 -1 -1 -1 -1 27175 -1 -1 50 0 0 0 0 0 0 0 0 100 0 0 100 100 100 -1 0\n').encode())
+                before_height=selection.read_bytes()
+                plan=wardrobe(c,'fixed')
+                assert m.change_height(c,'fixed',plan['key'])['ok']
+                assert selection.read_bytes()==m.outfit_height(before_height,7900+selected,'fixed')
+                assert m.do_undo(app,state)['ok'] and selection.read_bytes()==before_height
+                passed('explicit 99 percent height then undo byte for byte')
+                c=scan(voice=args.beta==9 or bool(args.prior))
+                plan=wardrobe(c,'fixed')
+                assert m.change_height(c,'fixed',plan['key'])['ok']
+                c=scan(voice=args.beta==9 or bool(args.prior))
+                plan=wardrobe(c,'follow')
+                assert m.change_height(c,'follow',plan['key'])['ok']
+                assert selection.read_bytes()==before_height
+                passed('return to following the current hero')
+                selection.unlink()
+            if args.beta==8 and not args.prior:
                 assert c['voiceInfo']['state']=='absent'
                 c=scan()
                 expect(c['canInstall'] and not c['needsSkinStage'],c)

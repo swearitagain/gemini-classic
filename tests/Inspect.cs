@@ -28,7 +28,7 @@ class Inspect {
         Directory.CreateDirectory(dest);
         var app=Assembly.LoadFrom(file);
         var identity=app.GetName().Version;
-        if(identity.ToString()!="1.0.0.0")throw new Exception("Unexpected assembly version "+identity);
+        if(identity.ToString()!="1.0.1.0")throw new Exception("Unexpected assembly version "+identity);
         var type=app.GetType("RuntimeFiles",true);var ui=app.GetType("Installer",true);
         var report=app.GetType("Report",true);var core=app.GetType("Core",true);
         var json=new JavaScriptSerializer();
@@ -54,9 +54,12 @@ class Inspect {
                 set("canUninstall",name=="repair"||name=="installed");set("canRepair",name=="repair");
                 set("writeBlocked",name=="blocked");set("packageVersion",identity.ToString(3));set("gameVersion","2.8.2 beta9");
                 set("slot",name=="ready"?"可用第 1 格 · 7900":"第 10 格 · 7909");
-                set("installedVersion",name=="ready"?"未安装":name=="update"?"0.3.8":identity.ToString(3));
+                set("installedVersion",name=="ready"?"未安装":name=="update"?"1.0.0":identity.ToString(3));
                 set("status",name=="installed"?"已安装":name=="conflict"?"存在冲突":name=="repair"?"需修复":"未安装");
                 set("voiceAvailable",true);
+                set("heightMode",name=="installed"?"fixed":"keep");
+                set("heightText",name=="installed"?"跟随英雄的 Gemini 搭配改为 99%":"保留现有搭配");
+                set("heightKey",name=="installed"?new string('c',64):"");
                 set("message",name=="conflict"?"同名皮肤来自其他来源，请核对后重试。":"检测到基米更新重置了姿态登记表，点击「修复」恢复本套姿态。");
                 using(var window=(Form)Construct(ui,name=="missing"?"":@"D:\Games\HajimiMod",pack,pack)){
                     window.Icon=Icon.ExtractAssociatedIcon(file);
@@ -64,6 +67,12 @@ class Inspect {
                     string actual=(string)ui.GetField("verb",Instance).GetValue(window);
                     string expected=!full?"pack":name=="missing"?"browse":name=="ready"||name=="update"?"install":name=="repair"?"repair":"check";
                     if(actual!=expected)throw new Exception("Unexpected action "+actual);
+                    if(full && name=="installed"){
+                        if(ui.GetField("heightChoice",Instance)!=null)throw new Exception("Unexpected install-time switch");
+                        if(ui.GetMethod("ShowLighting",Instance)==null)throw new Exception("Missing lighting diagnostic");
+                        if(ui.GetMethod("HeightAvailable",Instance)==null)throw new Exception("Missing optional preset");
+                        if(!(bool)ui.GetMethod("HeightAvailable",Instance).Invoke(window,null))throw new Exception("Height menu unavailable");
+                    }
                     foreach(float s in new[]{1f,1.5f,2f}){
                         ui.GetMethod("ApplyScale",Instance).Invoke(window,new object[]{s});
                         var panel=window.RectangleToScreen(window.ClientRectangle);

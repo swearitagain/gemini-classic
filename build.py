@@ -12,7 +12,7 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 SRC = HERE / "src"
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 RUNTIME = ("LICENSE.txt python.exe python3.dll python314.dll python314.zip python314._pth "
            "select.pyd unicodedata.pyd libcrypto-3-x64.dll libffi-8.dll vcruntime140.dll "
            "vcruntime140_1.dll zlib1.dll _bz2.pyd _ctypes.pyd _decimal.pyd _hashlib.pyd "

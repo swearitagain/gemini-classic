@@ -24,8 +24,8 @@ python -B -X utf8 build.py --runtime .local/runtime --references .local/referenc
 ```powershell
 $csc = Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 & $csc /nologo /platform:x64 /codepage:65001 /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll /out:dist\Inspect.exe tests\Inspect.cs
-& .\dist\Inspect.exe .\dist\Gemini-Installer-v1.0.0.exe .local\public-inspection
-& .\dist\Inspect.exe .\dist\Gemini-Full-v1.0.0.exe .local\full-inspection
+& .\dist\Inspect.exe .\dist\Gemini-Installer-v1.0.1.exe .local\public-inspection
+& .\dist\Inspect.exe .\dist\Gemini-Full-v1.0.1.exe .local\full-inspection
 ```
 
 [roundtrip.py](../tests/roundtrip.py) 需要仅用于测试的独立夹具。根目录含 `Game` 和 `beta8`、`beta9` 两个参考副本。Game 内需有零字节 nightreign.exe 和自备的本地压缩组件。每个副本的 Launcher/App 下放零字节 NightreignModLauncher.exe、.gemini-test 标记、对应程序集与原生组件，并使用独立的测试姿态配置。保留基础 profiles 表项，不带真实玩家资料。
@@ -48,4 +48,13 @@ python -B -X utf8 tests/roundtrip.py --decoded .local/full-inspection/decoded --
 
 安装后单独替换语音或头像，会触发冲突保护。已登记的语音流如果被截断且仍保留和本包一致的完整文件头，允许修复。测试还会检查未收录的启动器、未知整合包版本、穿戴中的皮肤和使用中的语音，确认不会误写或误删。
 
-[1.0.0 兼容性记录](test-beta9.json) 包含从 0.3.8 更新的测试。[同版本刷新记录](test-refresh.json) 使用两份 0.3.8 候选包验证姿态变更。
+## 1.0.1 验证
+
+[beta8 全新安装](test-beta8.json) · [beta8 升级](test-upgrade8.json) · [beta9 升级](test-beta9.json) · [事务检查](test-transaction.json)
+
+```powershell
+python -B -X utf8 tests/height.py
+python -B -X utf8 tests/lighting.py
+```
+
+两个测试均使用临时目录和模拟数据，不修改系统显卡偏好。1.0.1 的离线包在签名清单中声明可选身高为 99%。安装与更新不写入身高。只有已安装的同一套皮肤且当前实际选用时才会显示操作。确认后再次核对清单、槽位与衣柜文件摘要。旧版本的[同版刷新记录](test-refresh.json)保留用于回归对照。

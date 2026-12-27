@@ -33,6 +33,11 @@ internal class Report {
     public string slot {get;set;}
     public bool voice {get;set;}
     public bool voiceAvailable {get;set;}
+    public string heightMode {get;set;}
+    public string heightText {get;set;}
+    public string heightKey {get;set;}
+    public string gpuMode {get;set;}
+    public string gpuKey {get;set;}
     public bool writeBlocked {get;set;}
     public bool canInstall {get;set;}
     public bool canRepair {get;set;}
@@ -86,11 +91,18 @@ internal static class Core {
         return "\""+p+new string('\\',p.Length-p.TrimEnd('\\').Length)+"\"";
     }
     internal static Report Invoke(string action, string path, bool withVoice, string pack) {
+        return InvokeConfirmed(action,path,withVoice,pack,null);
+    }
+    internal static Report InvokeConfirmed(string action, string path, bool withVoice, string pack, Report approved) {
         var py=Path.Combine(Root,@"runtime\python.exe");
         var main=Path.Combine(Root,"manager.py");
         if (!File.Exists(py)||!File.Exists(main)) throw new FileNotFoundException("安装文件不完整。请重新下载完整的安装器。");
         var args="-I -B -X utf8 "+Q(main)+" "+action+" --app "+Q(path)+" --voice "+(withVoice?"1":"0");
         if(!String.IsNullOrEmpty(pack)) args+=" --pack "+Q(pack);
+        if(action=="height" && approved!=null)
+            args+=" --height "+Q(approved.heightMode)+" --height-key "+Q(approved.heightKey);
+        if((action=="low"||action=="reset") && approved!=null)
+            args+=" --gpu-key "+Q(approved.gpuKey);
         var psi=new ProcessStartInfo(py,args){
             WorkingDirectory=Root,UseShellExecute=false,CreateNoWindow=true,
             RedirectStandardOutput=true,RedirectStandardError=true,

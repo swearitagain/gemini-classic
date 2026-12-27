@@ -1,6 +1,6 @@
 """Gemini皮肤 安装管理器后端（仅依赖 Python 3.14 标准库，支持隔离模式 -I）。
 
-动作：check / install / repair / uninstall / undo
+动作：check / install / repair / height / uninstall / undo
 输出：stdout 最后一行固定为单行 JSON（供 Gemini皮肤管理器.exe 解析）。
 """
 from __future__ import annotations
@@ -41,6 +41,7 @@ DISPLAY_VERSION_BY_RELEASE = {
     "2.8.2-preview-9": "2.8.2 beta9",
 }
 ACTION_LABEL = {
+    "height": "调整身高",
     "install": "安装 / 更新",
     "repair": "修复",
     "uninstall": "卸载",
@@ -541,6 +542,340 @@ def inspect_undo_state(app: Path, state_dir: Path) -> tuple[bool, str, Path | No
     act = ACTION_LABEL.get(meta.get("action", ""), meta.get("action", "操作"))
     ts = meta.get("timestamp", "")
     return True, f"可撤销上次「{act}」（{ts}）", bdir, meta
+
+
+# WardrobePanel beta8 and beta9 use 3000 + percent in column 8.
+# Only whole-outfit selections are eligible. A piece mixed into another set is not an outfit.
+HEIGHT_REL = "Runtime/Native/WardrobePanel/WardrobePanel/selections.txt"
+UNDERTAKER_HEIGHT = 3099
+OUTFIT_COLUMNS = 29
+
+
+def _wardrobe_rows(raw: bytes | None):
+    buf = raw or b""
+    if len(buf) > 1024 * 1024 or b"\0" in buf:
+        raise ValueError("unexpected size or encoding")
+    buf.decode("utf-8-sig")
+    bom = b"\xef\xbb\xbf" if buf.startswith(b"\xef\xbb\xbf") else b""
+    lines = buf[len(bom):].splitlines(keepends=True)
+    rows, flags = {}, {}
+    for i, line in enumerate(lines):
+        fields = line.split()
+        if not fields or fields[0].startswith(b"#"):
+            continue
+        key = fields[0]
+        if key in (b"share_all", b"slot_layout"):
+            if key in flags or len(fields) != 2 or fields[1] not in (
+                (b"0", b"1") if key == b"share_all" else (b"2",)
+            ):
+                raise ValueError("unrecognized wardrobe settings")
+            flags[key] = (i, int(fields[1]))
+        elif key[:1] in b"-+0123456789":
+            if len(fields) != OUTFIT_COLUMNS or any(not re.fullmatch(rb"-?[0-9]{1,10}", f) for f in fields):
+                raise ValueError("unrecognized outfit layout")
+            values = list(map(int, fields))
+            hero = values[0]
+            if hero not in range(11) or hero in rows:
+                raise ValueError("ambiguous hero")
+            rows[hero] = (i, values)
+    if not flags and not rows and buf.strip():
+        raise ValueError("missing wardrobe headers")
+    return bom, lines, flags, rows
+
+
+def _wearers(rows, shared, model):
+    return [(i, v) for hero, (i, v) in rows.items() if (hero == 10) == shared and v[2] == model]
+
+
+def height_offer(raw: bytes | None, model: int) -> dict:
+    try:
+        _, _, flags, rows = _wardrobe_rows(raw)
+    except ValueError:
+        return {"mode": "keep", "text": "未识别当前衣柜记录"}
+    mine = _wearers(rows, bool(flags.get(b"share_all", (None, 0))[1]), model)
+    if not mine:
+        return {"mode": "keep", "text": "穿上 Gemini 后可单独调整身高"}
+    if any(v[7] == -1 for _, v in mine):
+        return {"mode": "fixed", "text": "跟随英雄的 Gemini 搭配改为 99%"}
+    if any(v[7] == UNDERTAKER_HEIGHT for _, v in mine):
+        return {"mode": "follow", "text": "99% 的 Gemini 搭配恢复跟随英雄"}
+    return {"mode": "manual", "text": "将手调的 Gemini 身高设为 99%"}
+
+
+def outfit_height(raw: bytes | None, model: int, mode: str) -> bytes | None:
+    """Explicit operation only. No preset creation, outfit swap or change to share_all."""
+    if mode == "keep":
+        return raw
+    if not 7900 <= model < 7930 or mode not in {"fixed", "manual", "follow"}:
+        raise ManagerError("衣柜槽位或身高操作无效。")
+    try:
+        bom, lines, flags, rows = _wardrobe_rows(raw)
+    except ValueError as exc:
+        raise ManagerError("无法确认衣柜记录格式，已保留原搭配。") from exc
+    shared = bool(flags.get(b"share_all", (None, 0))[1])
+    for idx, values in _wearers(rows, shared, model):
+        if mode == "fixed" and values[7] != -1:
+            continue
+        if mode == "follow" and values[7] != UNDERTAKER_HEIGHT:
+            continue
+        token = list(re.finditer(rb"\S+", lines[idx]))[7]
+        value = b"-1" if mode == "follow" else str(UNDERTAKER_HEIGHT).encode("ascii")
+        lines[idx] = lines[idx][:token.start()] + value + lines[idx][token.end():]
+    return bom + b"".join(lines) if lines else raw
+
+
+def _height_snapshot(ctx: dict) -> tuple[dict, bytes | None]:
+    disabled = {"mode": "keep", "key": "", "text": "保留现有搭配"}
+    if (not ctx.get("ok") or ctx.get("runtimeMode") != "full" or ctx.get("hasConflict")
+            or ctx.get("fatalBlock") or ctx.get("running")
+            or (ctx.get("manifest") or {}).get("skin", {}).get("optionalHeightPercent") != 99
+            or (parse_semver(ctx.get("packageVersion", "")) or ()) < (1, 0, 1)):
+        return disabled, None
+    slot = ctx.get("slot")
+    receipt = ctx.get("receipt") or {}
+    if (type(slot) is not int or not 0 <= slot < 30 or ctx.get("status") != "已安装"
+            or receipt.get("slot") != slot or receipt.get("model") != 7900 + slot
+            or receipt.get("version") != ctx.get("packageVersion")):
+        return disabled, None
+    path = ctx["app"] / "Data" / HEIGHT_REL
+    try:
+        assert_no_reparse(path)
+        if path.exists() and (not path.is_file() or path.stat().st_size > 1024 * 1024):
+            return disabled, None
+        raw = path.read_bytes() if path.is_file() else None
+    except (OSError, ManagerError):
+        return disabled, None
+    model = 7900 + slot
+    opt = height_offer(raw, model)
+    if opt["mode"] == "keep":
+        return {**opt, "key": ""}, None
+    # Tie confirmation to this package, slot, app and exact wardrobe, including a missing file.
+    digest = sha256_bytes(raw) if raw is not None else "absent"
+    material = [str(path), model, ctx.get("packSha256"), digest, opt["mode"]]
+    opt["key"] = sha256_bytes(json.dumps(material, ensure_ascii=False).encode("utf-8"))
+    opt["model"] = model
+    return opt, raw
+
+
+def height_plan(ctx: dict) -> dict:
+    return _height_snapshot(ctx)[0]
+
+
+def height_edit(ctx: dict, mode: str, key: str) -> dict[str, bytes]:
+    if mode == "keep":
+        return {}
+    offer, raw = _height_snapshot(ctx)
+    if not key or mode != offer["mode"] or key != offer["key"]:
+        raise ManagerError("衣柜或安装状态已变化，请重新检测后再确认身高。")
+    changed = outfit_height(raw, offer["model"], mode)
+    if changed is None or changed == raw:
+        raise ManagerError("搭配没有可写入的身高变化，请重新检测。")
+    path = ctx["app"] / "Data" / HEIGHT_REL
+    ctx["shared"][path] = sha256_bytes(raw) if raw is not None else None
+    return {HEIGHT_REL: changed}
+
+
+def change_height(ctx: dict, mode: str, key: str) -> dict:
+    if (ctx["status"] != "已安装" or ctx["running"] or not ctx["receipt"]
+            or mode == "keep" or sha256_file(ctx["packPath"]) != ctx["packSha256"]):
+        raise ManagerError("请先完成安装并关闭游戏和启动器，再设置身高。")
+    ops = height_edit(ctx, mode, key)
+    backup = apply_transaction(ctx["app"], ctx["stateDir"], "height", ops, ctx["receipt"], ctx["shared"])
+    return {"ok": True, "message": "已更新衣柜搭配。", "status": "完成",
+            "items": [], "logs": [f"身高变更已核验，备份位于 {backup}"]}
+
+
+
+# Read only render summary lines. The diagnostic never reads game memory or edits a driver or a mod binary.
+GPU_PREF_KEY = r"Software\Microsoft\DirectX\UserGpuPreferences"
+GPU_ECO = "GpuPreference=1;"
+
+
+def light_counts(log: str) -> tuple[str, int, int]:
+    last = next((x for x in reversed(log.splitlines()) if "SKIN_LIGHT_TOTAL " in x
+                 and "lit_draws=" in x and "no_heap=" in x), "")
+    counters = dict(re.findall(r"\b(lit_draws|no_heap)=([0-9]{1,18})\b", last))
+    lit, missed = int(counters.get("lit_draws", "0")), int(counters.get("no_heap", "0"))
+    refused = "SKIN_LIGHT_HEAP_OFF reason=top_in_use " in log
+    if lit and not missed:
+        return "active", lit, missed
+    if not lit and missed and refused:
+        return "blocked", lit, missed
+    return ("other" if missed else "idle"), lit, missed
+
+
+def last_render(folder: Path) -> tuple[str, str, int, int]:
+    if folder.is_dir():
+        assert_no_reparse(folder)
+        logs = [f for f in folder.glob("NR-PoseRetarget-*.log") if re.fullmatch(r"NR-PoseRetarget-\d+\.log", f.name)]
+        for f in sorted(logs, key=lambda p: p.stat().st_mtime_ns, reverse=True)[:8]:
+            try:
+                assert_no_reparse(f)
+                if f.stat().st_size > 64 * 1024 * 1024:
+                    continue
+                with f.open("rb") as log:
+                    lines = [x[:1024] for x in log if b"SKIN_LIGHT_HEAP_OFF" in x or b"SKIN_LIGHT_TOTAL" in x]
+                result = light_counts(b"\n".join(lines).decode("ascii", errors="ignore"))
+                if result[0] != "idle":
+                    return (f.name, *result)
+            except (OSError, ManagerError):
+                continue
+    return "", "idle", 0, 0
+
+
+def gpu_devices() -> list[str]:
+    """List distinct physical GPUs via Windows. Mirrored outputs and virtual displays are excluded."""
+    if os.name != "nt":
+        return []
+    import ctypes as c
+    from ctypes import wintypes as w
+
+    class Display(c.Structure):
+        _fields_ = [("cb", w.DWORD), ("name", w.WCHAR*32), ("desc", w.WCHAR*128), ("flags", w.DWORD),
+                    ("id", w.WCHAR*128), ("key", w.WCHAR*128)]
+
+    enum = c.WinDLL("user32").EnumDisplayDevicesW
+    enum.argtypes = [w.LPCWSTR, w.DWORD, c.POINTER(Display), w.DWORD]
+    enum.restype = w.BOOL
+    devices = {}
+    for i in range(64):
+        dev = Display()
+        dev.cb = c.sizeof(dev)
+        if not enum(None, i, c.byref(dev), 0):
+            break
+        match = re.match(r"PCI\\VEN_(1002|10DE|8086)&DEV_([0-9A-F]{4})", dev.id.upper())
+        if match and not (dev.flags & 8):
+            devices[match.group(0)] = dev.desc.strip()
+    return list(devices.values())
+
+
+def gpu_option(state: str, count: int, current: str | None, owned: bool) -> str:
+    if owned and current == GPU_ECO:
+        return "reset"
+    if not owned and current is None and state == "blocked" and count >= 2:
+        return "low"
+    return ""
+
+
+def owns_gpu_preference(marker: Path, exe: str) -> bool:
+    try:
+        assert_no_reparse(marker)
+        return marker.is_file() and marker.stat().st_size < 4096 and json.loads(marker.read_text("utf8")) == {
+            "game": exe, "installed": GPU_ECO, "prior": None
+        }
+    except (OSError, ValueError, ManagerError):
+        return False
+
+
+def apply_gpu_edit(mode, exe, marker, read, write):
+    assert_no_reparse(marker)
+    if mode == "reset":
+        if not owns_gpu_preference(marker, exe) or read() != GPU_ECO:
+            raise ManagerError("当前偏好并非本工具写入，或已在其他地方更改。")
+        write(None)
+        if read() is not None:
+            raise ManagerError("系统未恢复原值，保留恢复记录。")
+        marker.unlink()
+    elif mode == "low":
+        if marker.exists() or read() is not None:
+            raise ManagerError("已有显卡偏好或恢复记录，未覆盖。")
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        with marker.open("x", encoding="utf8") as f:
+            json.dump({"game": exe, "installed": GPU_ECO, "prior": None}, f)
+        try:
+            if read() is not None:
+                raise ManagerError("显卡偏好已改变，操作取消。")
+            write(GPU_ECO)
+            if read() != GPU_ECO:
+                raise ManagerError("Windows 未接受首选显卡，未完成更改。")
+        except Exception:
+            if read() != GPU_ECO:
+                marker.unlink(missing_ok=True)
+            raise
+    else:
+        raise ManagerError("无效的调光操作。")
+
+
+def _read_gpu_value(exe: str):
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, GPU_PREF_KEY) as key:
+            data, kind = winreg.QueryValueEx(key, exe)
+            return data if kind == winreg.REG_SZ else "unsupported"
+    except FileNotFoundError:
+        return None
+
+
+def _set_gpu_value(exe: str, value):
+    import winreg
+    if running_game_processes():
+        raise ManagerError("请关闭游戏和启动器。")
+    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, GPU_PREF_KEY, 0, winreg.KEY_SET_VALUE | winreg.KEY_QUERY_VALUE) as key:
+        try:
+            data, kind = winreg.QueryValueEx(key, exe)
+        except FileNotFoundError:
+            data, kind = None, winreg.REG_SZ
+        if kind != winreg.REG_SZ or data != (GPU_ECO if value is None else None):
+            raise ManagerError("显卡设置已被其他程序更改，已停止。")
+        if value is None:
+            winreg.DeleteValue(key, exe)
+        else:
+            winreg.SetValueEx(key, exe, 0, winreg.REG_SZ, value)
+
+
+def lighting(ctx: dict, action="diagnose", key="") -> dict:
+    app = ctx["app"]
+    folder = app / "Data" / "Runtime" / "Native" / "SponsorPose"
+    name, state, lit, missed = last_render(folder)
+    devices = gpu_devices()
+    lines = [
+        {"active": "检测到实际调光绘制。", "blocked": "衣柜写入了数值，但渲染器拒绝使用资源堆尾部。",
+         "idle": "暂未找到调光绘制记录。", "other": "检测到部分绘制缺少调光资源，原因仍需核实。"}[state]
+    ]
+    if name:
+        lines.append(f"最近有调光记录的进程  {name}\n已调光 {lit:,} 次　缺少资源 {missed:,} 次")
+    if devices:
+        lines.append("显卡　" + " / ".join(devices))
+    if state == "blocked":
+        lines.append("同一台电脑上的多套皮肤可能同时受影响。日志标记为 top_in_use，不能据此断言显存不足。")
+    if state != "active":
+        lines.append("检查方法　进圆桌按 F5，在「调整」里改动亮度，等几秒后正常退出再查。只有支持光照的外观才有滑条。")
+    option, token = "", ""
+    if ctx.get("gameDir"):
+        target = Path(ctx["gameDir"]) / "nightreign.exe"
+        assert_no_reparse(target)
+        if target.is_absolute() and target.is_file() and target.stat().st_size > 0 and target.drive.endswith(":"):
+            exe = os.path.normcase(str(target.resolve()))
+            marker = ctx["stateDir"] / "graphics-preference.json"
+            current = _read_gpu_value(exe)
+            owned = owns_gpu_preference(marker, exe)
+            option = gpu_option(state, len(devices), current, owned)
+            if option == "low" and (marker.exists() or ctx.get("runtimeMode") != "full" or not ctx.get("ok")):
+                option = ""
+            if ctx.get("running"):
+                option = ""
+                lines.append("切换显卡前请完全退出游戏和启动器。")
+            elif option == "low":
+                lines.append("可以仅为本游戏试用 Windows 节能显卡。切换可能降低帧率，实际选卡由系统决定。重启游戏后验证，可在这里还原。")
+            elif option == "reset":
+                lines.append("本工具已为该游戏设置节能显卡。还原后由 Windows 重新选择。")
+            elif current is not None and state == "blocked":
+                lines.append("系统已有该游戏的显卡偏好，本工具不会覆盖。")
+            elif state == "blocked" and len(devices) < 2:
+                lines.append("未检测到另一块可切换的硬件显卡。单卡环境需要渲染插件适配，不建议换皮肤或重装。")
+            if option:
+                lines.append("目标　" + exe)
+                token = sha256_bytes(json.dumps([exe, option, name, devices, current]).encode())
+                if action == option and key and key == token:
+                    apply_gpu_edit(action, exe, marker, lambda: _read_gpu_value(exe),
+                                   lambda val: _set_gpu_value(exe, val))
+                    return {"ok": True, "status": "设置完成",
+                            "message": "已还原原有的系统选卡方式。" if option == "reset" else
+                            "仅为该游戏设置了节能显卡。请启动游戏试调亮度，再查看诊断。"}
+    if action != "diagnose":
+        raise ManagerError("诊断结果或系统偏好已变化，请重新检查。")
+    return {"ok": True, "status": "衣柜调光", "message": "\n\n".join(lines), "gpuMode": option, "gpuKey": token}
+
 
 
 def check_wardrobe_references(menu_dir: Path, model: int | None, voice_id: int) -> tuple[bool, bool]:
@@ -2556,7 +2891,11 @@ def format_check_report(ctx: dict[str, Any]) -> dict[str, Any]:
     elif ctx["freeSlot"] is not None:
         slot_text = f"可用第 {ctx['freeSlot'] + 1} 格 · {7900 + ctx['freeSlot']}"
     voice_ok = bool(ctx["voiceInfo"] and ctx["voiceInfo"]["state"] == "ok")
+    height = height_plan(ctx)
     return {
+        "heightMode": height["mode"],
+        "heightKey": height["key"],
+        "heightText": height["text"],
         "ok": bool(ctx["ok"]),
         "message": ctx["message"],
         "app": str(ctx["app"]),
@@ -2625,9 +2964,12 @@ def preview_pack(path: Path) -> dict[str, Any]:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=f"{PRODUCT} 安装管理器后端")
-    ap.add_argument("action", choices=["check", "install", "repair", "uninstall", "undo"])
+    ap.add_argument("action", choices=["check", "install", "repair", "height", "uninstall", "undo", "diagnose", "low", "reset"])
     ap.add_argument("--app", required=True)
     ap.add_argument("--voice", default="0", choices=["0", "1"])
+    ap.add_argument("--height", default="keep", choices=["keep", "fixed", "manual", "follow"])
+    ap.add_argument("--height-key", default="")
+    ap.add_argument("--gpu-key", default="")
     ap.add_argument("--pack", default="")
     ap.add_argument("--state-dir", default="")
     args = ap.parse_args(argv)
@@ -2661,6 +3003,10 @@ def main(argv: list[str] | None = None) -> int:
         )
         if args.action == "check":
             rep = format_check_report(ctx)
+        elif args.action in ("diagnose", "low", "reset"):
+            rep = lighting(ctx, args.action, args.gpu_key)
+        elif args.action == "height":
+            rep = change_height(ctx, args.height, args.height_key)
         elif args.action in ("install", "repair"):
             rep = do_install_or_repair(ctx, args.action)
         elif args.action == "uninstall":

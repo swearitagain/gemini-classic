@@ -74,7 +74,7 @@ internal sealed class Installer:Form {
     float scale=1;
     static string Clean(string text){return (text??"").Trim().Trim('"').Trim();}
     static string ActionName(string op){
-        switch(op){case "install":return "安装或更新";case "repair":return "修复";
+        switch(op){case "install":return "安装或更新";case "repair":return "修复";case "height":return "调整身高";
             case "uninstall":return "卸载";case "undo":return "撤销上次变更";default:return "检测";}
     }
     internal Installer(string app,string chosen,string initial){
@@ -218,6 +218,39 @@ internal sealed class Installer:Form {
         else State(r.status,r.message,"check","重新检测",Style.Warn);
     }
 
+    bool HeightAvailable(){
+        return report!=null && report.ok && !report.writeBlocked && report.status=="已安装" &&
+            !String.IsNullOrEmpty(report.heightMode) && report.heightMode!="keep" &&
+            !String.IsNullOrEmpty(report.heightKey);
+    }
+    async Task ShowLighting(){
+        if(busy || report==null || lastChecked!=Clean(folder.Text) || !File.Exists(pack))return;
+        string target=lastChecked,file=pack;
+        bool include=voice.Checked;
+        busy=true; Render();UseWaitCursor=true;
+        try{
+            var diagnosis=await Task.Run(()=>Core.Invoke("diagnose",target,include,file));
+            if(IsDisposed)return;
+            UseWaitCursor=false;
+            Record(diagnosis);
+            string mode=diagnosis.gpuMode;
+            if(!diagnosis.ok || (mode!="low"&&mode!="reset")){
+                MessageBox.Show(this,diagnosis.message,"衣柜调光检查",MessageBoxButtons.OK,MessageBoxIcon.Information);
+                return;
+            }
+            string question=mode=="low"?
+                "是否仅将这个游戏设为优先使用节能显卡？设置会保留，直到你在本菜单还原。":
+                "是否还原为 Windows 默认选择显卡？";
+            var decision=MessageBox.Show(this,diagnosis.message+"\r\n\r\n"+question,"衣柜调光检查",
+                MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2);
+            if(decision!=DialogResult.Yes)return;
+            UseWaitCursor=true;
+            var result=await Task.Run(()=>Core.InvokeConfirmed(mode,target,include,file,diagnosis));
+            if(IsDisposed)return;
+            UseWaitCursor=false;Record(result);Notify(result.message);
+        }catch(Exception ex){if(!IsDisposed)Notify(ex.Message);}
+        finally{busy=false;if(!IsDisposed){UseWaitCursor=false;Render();}}
+    }
     void Options(){
         var menu=new ContextMenuStrip{Font=F(14),ShowImageMargin=false};
         menu.Closed+=(s,e)=>BeginInvoke(new Action(()=>menu.Dispose()));
@@ -226,6 +259,9 @@ internal sealed class Installer:Form {
         if(pack!=bundled&&File.Exists(bundled))Add(menu,"使用原有皮肤包","reset",true);
         menu.Items.Add(new ToolStripSeparator());
         bool safe=report!=null&&report.ok&&!report.writeBlocked;
+        Add(menu,"衣柜调光检查…","light",report!=null && File.Exists(pack));
+        if(HeightAvailable())Add(menu,report.heightText+"…","height",true);
+        menu.Items.Add(new ToolStripSeparator());
         Add(menu,"修复","repair",safe&&report.canRepair);
         Add(menu,"撤销上次变更","undo",safe&&report.canUndo);
         Add(menu,"卸载 Gemini","uninstall",safe&&report.canUninstall);
@@ -266,7 +302,10 @@ internal sealed class Installer:Form {
         log.AppendLine();
     }
     bool Confirm(string op){
-        string note=op=="uninstall"?"请先在衣柜切回其他外观和原声。将移除受管的 Gemini 外观和语音。":
+        string note=op=="height"?report.heightText+"。\r\n只改当前穿戴 Gemini 的搭配。切换外观时，衣柜会沿用该搭配的身高。"+
+            (report.heightMode=="follow"?"":"\r\n99% 为原版送葬者的身高。可在衣柜「调整」中点「自带」恢复跟随英雄。")+
+            "\r\n操作前会备份，可用「撤销上次变更」还原。":
+            op=="uninstall"?"请先在衣柜切回其他外观和原声。将移除受管的 Gemini 外观和语音。":
             op=="undo"?"按上次备份还原文件。如果此后有其他改动，将暂停还原。":
             op=="repair"?"将修复本套文件。若检测到其他自制皮肤丢失姿态登记，也会一并备份并补登。":
             "将安装或更新 Gemini 皮肤，变更前会自动备份。";
@@ -279,6 +318,7 @@ internal sealed class Installer:Form {
         if(busy)return;
         if(op=="browse"){PickFolder();return;}
         if(op=="about"){Explain(true);return;}
+        if(op=="light"){await ShowLighting();return;}
         if(op=="reset"||op=="pack"){
             if(op=="reset")pack=bundled;
             else using(var f=new OpenFileDialog{Filter="Gemini 离线包 (*.gmpack)|*.gmpack",CheckFileExists=true,RestoreDirectory=true}){
@@ -292,7 +332,7 @@ internal sealed class Installer:Form {
         if(op!="check"){
             var r=report;
             if(r==null||!r.ok||r.writeBlocked||lastChecked!=target||
-               !(op=="install"&&r.canInstall||op=="repair"&&r.canRepair||op=="undo"&&r.canUndo||op=="uninstall"&&r.canUninstall))
+               !(op=="install"&&r.canInstall||op=="repair"&&r.canRepair||op=="undo"&&r.canUndo||op=="height"&&HeightAvailable()||op=="uninstall"&&r.canUninstall))
                 {await Action("check");return;}
             if(!Confirm(op))return;
         }
@@ -301,14 +341,15 @@ internal sealed class Installer:Form {
         busy=true;Render();UseWaitCursor=true;
         State(op=="check"?"正在检测":"正在"+ActionName(op),op=="check"?"正在核对签名、版本和衣柜状态。":"请保持游戏和启动器关闭。",op,"请稍候…",Style.Violet);
         try {
-            var r=await Task.Run(()=>Core.Invoke(op,target,include,file));
+            var approved=report;
+            var r=await Task.Run(()=>Core.InvokeConfirmed(op,target,include,file,approved));
             if(IsDisposed)return;
             Record(r);
             if(op!="check"&&r.ok){
                 var post=await Task.Run(()=>Core.Invoke("check",target,include,file));
                 if(IsDisposed)return;
                 Record(post);r=post;
-                if(post.ok&&!post.writeBlocked&&op!="install")Notify(ActionName(op)+"已完成。\r\n"+post.message);
+                if(post.ok&&!post.writeBlocked&&op!="install")Notify(ActionName(op)+"已完成。\r\n"+(op=="height"?"衣柜搭配已回读核对。":post.message));
             }
             report=r;lastChecked=target;
             if(r.ok&&!r.voiceAvailable && !String.IsNullOrEmpty(r.packageVersion)){changing=true;voice.Checked=false;changing=false;}
