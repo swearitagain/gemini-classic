@@ -428,8 +428,6 @@ def update_config_toml_bytes(
             out_text = prefix + "".join(blocks)
             if out_text and not out_text.endswith(newline):
                 out_text += newline
-            if out_text and not out_text.endswith(newline * 2):
-                out_text += newline
             out_text += (
                 f"[[profiles]]{newline}"
                 f'file = "{target_file}"{newline}'
@@ -464,6 +462,24 @@ def update_config_toml_bytes(
         if len(ours_after) != 1 or str(ours_after[0].get("sha256", "")).lower() != new_sha256.lower():
             raise ManagerError("config.toml 写入复核失败。")
     return encoded
+
+
+def remove_managed_profile(original: bytes, name: str, data_dir: Path, receipt: dict[str, Any] | None) -> bytes:
+    unregistered = update_config_toml_bytes(original, name, None)
+    expected = {(receipt or {}).get("registryBase")}
+    index = data_dir / "Release/official-files.json"
+    if index.is_file():
+        try:
+            for record in json.loads(index.read_text("utf-8-sig"))["files"]:
+                if record.get("path", "").replace(chr(92), "/") == "Data/Runtime/Native/SponsorPose/pose-retarget/config.toml":
+                    expected.add(record["sha256"].lower())
+        except (OSError, ValueError, KeyError, AttributeError, TypeError):
+            pass
+    if sha256_bytes(unregistered) not in expected:
+        for suffix in (b"\r\n", b"\n"):
+            if unregistered.endswith(suffix) and sha256_bytes(unregistered[:-len(suffix)]) in expected:
+                return unregistered[:-len(suffix)]
+    return unregistered
 
 
 def read_receipt(state_dir: Path) -> dict[str, Any] | None:
@@ -570,6 +586,7 @@ def scan_voices(
     app_data: Path,
     pack_voice: dict[str, Any],
     receipt: dict[str, Any] | None,
+    verified_pack: Path | None = None,
 ) -> dict[str, Any]:
     """Inspect installed voice & voice icon and detect any conflicts with other packs."""
     if not pack_voice.get("enabled"):
@@ -627,15 +644,15 @@ def scan_voices(
         assert_no_reparse(v_dest)
         if v_sha == expected_v_sha or v_sha in legacy_v_shas or (receipt_v_sha and v_sha == receipt_v_sha):
             v_is_ours = True
-        else:
-            # Check if header has our ID & label (corrupted managed copy vs foreign)
-            if receipt and receipt.get("voiceInstalled"):
-                v_is_ours = True
+        elif receipt_v_sha and receipt_v_sha == expected_v_sha and receipt.get("voiceInstalled") and verified_pack:
+            # A receipt only owns the recorded content. For a damaged audio stream,
+            # also recognize the exact signed header, including its content digest.
+            with zipfile.ZipFile(verified_pack) as bundle, bundle.open(pack_voice["nrvoiceFile"]) as src, v_dest.open("rb") as dest:
+                signed_header = src.read(256)
+                v_is_ours = len(signed_header) == 256 and dest.read(256) == signed_header
     if i_exists:
         assert_no_reparse(i_dest)
         if i_sha == expected_i_sha or i_sha in legacy_i_shas or (receipt_i_sha and i_sha == receipt_i_sha):
-            i_is_ours = True
-        elif receipt and receipt.get("voiceInstalled"):
             i_is_ours = True
 
     # Scan all other voice files & icons for conflicts
@@ -1097,7 +1114,7 @@ def analyze(
     # either one while Gemini is staging assets, even if the game is not running.
     ctx["shared"] = {
         p: sha256_file(p) if p.is_file() else None
-        for p in (user_manifest_path, config_toml_path, pose_json_path)
+        for p in (user_manifest_path, config_toml_path, pose_json_path, state_dir / "receipt.json")
     }
     try:
         us_doc, rows = read_user_skins(user_manifest_path)
@@ -1180,7 +1197,7 @@ def analyze(
 
     our_row = our_matches[0] if len(our_matches) == 1 and not ctx["hasConflict"] else None
     ctx["ourRow"] = our_row
-    voice_info = scan_voices(data_dir, voice_meta, receipt)
+    voice_info = scan_voices(data_dir, voice_meta, receipt, pack_path)
     ctx["voiceInfo"] = voice_info
     # If receipt exists but user completely removed skin, parts, face, pose, and voice externally, treat as fresh absent
     if our_row is None and receipt is not None:
@@ -2038,6 +2055,11 @@ def apply_transaction(
 
     applied: list[tuple[dict[str, Any], Path]] = []
     try:
+        if running_game_processes():
+            raise ManagerError("备份期间游戏或启动器已启动，请退出后重新检测。")
+        for path, old in shared.items():
+            if file_state(path) != old:
+                raise ManagerError(f"备份期间 {path.name} 已变更。请刷新检测。")
         for entry, (_scope, _rel, target, new_bytes) in zip(entries, effective):
             if (sha256_file(target) if target.is_file() else None) != entry["pre_sha256"]:
                 raise ManagerError(f"写入期间 {target.name} 被其他程序更改，操作已停止。")
@@ -2070,25 +2092,49 @@ def apply_transaction(
         atomic_write_bytes(state_dir / "latest-backup.txt", (bid + "\n").encode("utf-8"))
         return bdir
     except Exception:
-        # Roll back already-applied entries safely
+        blocked = []
         for entry, target in reversed(applied):
             try:
-                if entry["existed"] and entry["backup_file"]:
-                    bak_bytes = (bdir / entry["backup_file"]).read_bytes()
-                    atomic_write_bytes(target, bak_bytes)
-                elif not entry["existed"]:
-                    if target.is_file() and (
-                        entry["post_sha256"] is None or sha256_file(target) == entry["post_sha256"]
-                    ):
-                        target.unlink()
-            except OSError:
-                pass
-        meta["status"] = "rolled_back"
+                if file_state(target) != entry["post_sha256"]:
+                    blocked.append(entry["rel"])
+                    continue
+                restore_verified(target, bdir, entry)
+            except (OSError, ManagerError):
+                blocked.append(entry["rel"])
+        meta["status"] = "rollback_incomplete" if blocked else "rolled_back"
+        if blocked:
+            meta["preserved"] = blocked
         try:
             atomic_write_bytes(meta_path, (json.dumps(meta, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
         except OSError:
             pass
+        if blocked:
+            raise ManagerError("已停止写入。以下文件发生新变化或仍被占用，未强行还原：" +
+                               "、".join(blocked[:4]) + f"。请重新检测，原始文件保留在 {bdir}")
         raise
+
+
+def file_state(path: Path) -> str | None:
+    assert_no_reparse(path)
+    if path.exists() and not path.is_file():
+        raise ManagerError(f"文件路径被目录占用：{path.name}")
+    return sha256_file(path) if path.is_file() else None
+
+
+def restore_verified(path: Path, directory: Path, entry: dict[str, Any]) -> None:
+    if entry["existed"]:
+        source = directory / entry["backup_file"]
+        if not source.resolve().is_relative_to(directory.resolve()):
+            raise ManagerError("备份文件位置异常。")
+        assert_no_reparse(source)
+        data = source.read_bytes()
+        if sha256_bytes(data) != entry["pre_sha256"]:
+            raise ManagerError("备份数据校验失败。")
+        atomic_write_bytes(path, data)
+    elif path.exists():
+        path.unlink()
+    if file_state(path) != entry["pre_sha256"]:
+        raise ManagerError(f"还原后校验失败：{path.name}")
 
 
 def do_install_or_repair(ctx: dict[str, Any], action: str) -> dict[str, Any]:
@@ -2167,6 +2213,10 @@ def do_install_or_repair(ctx: dict[str, Any], action: str) -> dict[str, Any]:
         pose_bytes = build_pose_bytes(z.read(pose_meta["templateFile"]), target_slot)
     pose_sha = sha256_bytes(pose_bytes)
     cur_cfg_bytes = (data_dir / cfg_rel).read_bytes()
+    base_digest = (ctx.get("receipt") or {}).get("registryBase")
+    if not any(str(p.get("file", "")).casefold() == pose_meta["file"].casefold()
+                   for p in tomllib.loads(cur_cfg_bytes.decode("utf-8-sig")).get("profiles", [])):
+        base_digest = sha256_bytes(cur_cfg_bytes)
     cfg_changed = False
     if ctx["needsPoseWrite"]:
         data_ops[pose_rel] = pose_bytes
@@ -2245,6 +2295,7 @@ def do_install_or_repair(ctx: dict[str, Any], action: str) -> dict[str, Any]:
         "faceFile": {f"{model}.bin": expected_slot["faceSha256"]},
         "materialFiles": {f"{m['key']}.matbin": m["sha256"] for m in skin_meta.get("materials", [])},
         "poseFile": {pose_meta["file"]: pose_sha},
+        "registryBase": base_digest,
         "voiceInstalled": voice_installed_after,
         "voiceFiles": voice_files_receipt,
         "updatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -2351,10 +2402,10 @@ def do_uninstall(ctx: dict[str, Any]) -> dict[str, Any]:
     ):
         data_ops[pose_rel] = None
         if cfg_has_ours:
-            data_ops[cfg_rel] = update_config_toml_bytes(orig_cfg, pose_meta["file"], None)
+            data_ops[cfg_rel] = remove_managed_profile(orig_cfg, pose_meta["file"], data_dir, ctx["receipt"])
         logs.append(f"已规划移除姿态配置 {pose_meta['file']} 及对应 config.toml 登记。")
     elif not pose_path.exists() and cfg_has_ours and ctx["receipt"] is not None:
-        data_ops[cfg_rel] = update_config_toml_bytes(orig_cfg, pose_meta["file"], None)
+        data_ops[cfg_rel] = remove_managed_profile(orig_cfg, pose_meta["file"], data_dir, ctx["receipt"])
         logs.append(f"已规划清理 config.toml 中残留的 {pose_meta['file']} 登记。")
 
     # 3. Remove managed voice & icon
@@ -2409,35 +2460,74 @@ def do_undo(app: Path, state_dir: Path) -> dict[str, Any]:
             if not bf.is_file() or sha256_file(bf) != entry["pre_sha256"]:
                 raise ManagerError(f"备份文件损坏，已停止撤销：{entry['rel']}")
 
-    restored: list[tuple[dict[str, Any], Path]] = []
-    try:
-        for entry in entries:
-            target = (state_dir / entry["rel"]) if entry.get("scope") == "state" else (data_dir / entry["rel"])
-            assert_no_reparse(target)
-            if entry["existed"]:
-                atomic_write_bytes(target, (bdir / entry["backup_file"]).read_bytes())
-            else:
-                if target.exists():
-                    target.unlink()
-            restored.append((entry, target))
-
-        # Verify restored files match pre_sha256
-        for entry, target in restored:
-            if entry["existed"]:
-                if not target.is_file() or sha256_file(target) != entry["pre_sha256"]:
-                    raise ManagerError(f"撤销复核失败：{entry['rel']}")
-            else:
-                if target.exists():
-                    raise ManagerError(f"撤销复核失败（文件未移除）：{entry['rel']}")
-    except Exception:
-        raise
-
-    meta["status"] = "undone"
-    meta["undoneAt"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    atomic_write_bytes(bdir / "meta.json", (json.dumps(meta, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+    if str(app.resolve()).casefold() != str(Path(meta["app"]).resolve()).casefold():
+        raise ManagerError("备份属于另一个安装目录。")
     ptr = state_dir / "latest-backup.txt"
-    if ptr.exists():
-        ptr.unlink()
+    if ptr.read_text("utf8").strip() != bdir.name:
+        raise ManagerError("备份记录已变化，请重新检测。")
+    # Keep a second snapshot until all restored files and undo metadata pass.
+    recovery = Path(tempfile.mkdtemp(prefix="undo-", dir=bdir))
+    targets = []
+    recovered = []
+    preserve = False
+    try:
+        for idx, entry in enumerate(entries):
+            root = state_dir if entry.get("scope") == "state" else data_dir
+            target = root / entry["rel"]
+            if not target.resolve().is_relative_to(root.resolve()) or ".." in Path(entry["rel"]).parts:
+                raise ManagerError("撤销路径超出当前安装目录。")
+            current = file_state(target)
+            if current != entry["post_sha256"]:
+                raise ManagerError(f"文件 {target.name} 已被修改，请重新检查。")
+            snapshot = recovery / f"{idx:03}.bak"
+            if current is not None:
+                shutil.copyfile(target, snapshot)
+                if sha256_file(snapshot) != current:
+                    raise ManagerError(f"备份时 {target.name} 发生变化。")
+            targets.append((entry,target,snapshot))
+        if running_game_processes() or ptr.read_text("utf8").strip() != bdir.name:
+            raise ManagerError("运行状态或备份已变化，请重新检测。")
+        for entry, target, snapshot in targets:
+            if file_state(target) != entry["post_sha256"]:
+                raise ManagerError(f"撤销期间 {target.name} 被其他程序修改。")
+            if entry["existed"]:
+                data = (bdir / entry["backup_file"]).read_bytes()
+                if sha256_bytes(data) != entry["pre_sha256"]:
+                    raise ManagerError("备份已变化。")
+                atomic_write_bytes(target, data)
+            elif target.exists():
+                target.unlink()
+            recovered.append((entry, target, snapshot))
+        for entry, target, snapshot in recovered:
+            if file_state(target) != entry["pre_sha256"]:
+                raise ManagerError(f"撤销复核失败：{entry['rel']}")
+        if ptr.read_text("utf8").strip() != bdir.name:
+            raise ManagerError("操作期间出现新的备份。")
+        meta["status"] = "undone"
+        meta["undoneAt"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        atomic_write_bytes(bdir / "meta.json", (json.dumps(meta, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+    except Exception:
+        for entry, target, snapshot in reversed(recovered):
+            try:
+                if file_state(target) != entry["pre_sha256"]:
+                    preserve = True
+                    continue
+                restore_verified(target, recovery, {"backup_file":snapshot.name,
+                    "existed":entry["post_sha256"] is not None, "pre_sha256":entry["post_sha256"]})
+            except (ManagerError, OSError):
+                preserve = True
+        if preserve:
+            raise ManagerError(f"撤销中断，已保留后续修改。继续前请核对备份 {recovery}")
+        raise
+    finally:
+        if not preserve:
+            shutil.rmtree(recovery, ignore_errors=True)
+    # An undone entry is harmless even if the pointer is momentarily locked.
+    try:
+        if ptr.is_file() and ptr.read_text("utf8").strip() == bdir.name:
+            ptr.unlink()
+    except OSError:
+        pass
 
     act = ACTION_LABEL.get(meta.get("action", ""), meta.get("action", "操作"))
     return {

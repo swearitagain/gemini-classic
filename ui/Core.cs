@@ -12,10 +12,10 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Collections.Generic;
 
-[assembly:AssemblyTitle("Gemini 星瞳安装器")]
+[assembly:AssemblyTitle("Gemini 皮肤安装器")]
 [assembly:AssemblyProduct("Gemini皮肤")]
-[assembly:AssemblyVersion("0.3.5.0")]
-[assembly:AssemblyFileVersion("0.3.5.0")]
+[assembly:AssemblyVersion(Build.Version+".0")]
+[assembly:AssemblyFileVersion(Build.Version+".0")]
 
 internal class Row {
     public string name {get;set;}
@@ -62,10 +62,18 @@ internal static class Core {
             string local=FindApp(info.FullName);
             if(local.Length!=0) return local;
         }
+        // A portable launcher is often placed beside the game shortcut.
+        var desktop=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        if (!String.IsNullOrWhiteSpace(desktop)) {
+            foreach(string rel in new[]{"Hajimi-Nightreign","黑夜君临","HajimiMod"}) {
+                string found=FindApp(Path.Combine(desktop,rel));
+                if(found.Length>0) return found;
+            }
+        }
         foreach (var drive in DriveInfo.GetDrives()) {
             try {
                 if(drive.DriveType!=DriveType.Fixed || !drive.IsReady)continue;
-                foreach(string rel in new[]{@"games\jimi\黑夜君临", @"HajimiMod", @"games\HajimiMod", @"黑夜君临"}){
+                foreach(string rel in new[]{@"games\jimi\黑夜君临", @"HajimiMod", @"games\HajimiMod", @"games\Hajimi-Nightreign", @"Hajimi-Nightreign", @"黑夜君临"}){
                     string result=FindApp(Path.Combine(drive.RootDirectory.FullName,rel));
                     if(result.Length>0)return result;
                 }

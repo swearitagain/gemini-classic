@@ -24,8 +24,8 @@ python -B -X utf8 build.py --runtime .local/runtime --references .local/referenc
 ```powershell
 $csc = Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 & $csc /nologo /platform:x64 /codepage:65001 /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll /out:dist\Inspect.exe tests\Inspect.cs
-& .\dist\Inspect.exe .\dist\Gemini-Installer-v0.3.5.exe .local\public-inspection
-& .\dist\Inspect.exe .\dist\Gemini-Full-v0.3.5.exe .local\full-inspection
+& .\dist\Inspect.exe .\dist\Gemini-Installer-v0.3.8.exe .local\public-inspection
+& .\dist\Inspect.exe .\dist\Gemini-Full-v0.3.8.exe .local\full-inspection
 ```
 
 [roundtrip.py](../tests/roundtrip.py) 需要仅用于测试的独立夹具。根目录含 `Game` 和 `beta8`、`beta9` 两个参考副本。Game 内需有零字节 nightreign.exe 和自备的本地压缩组件。每个副本的 Launcher/App 下放零字节 NightreignModLauncher.exe、.gemini-test 标记、对应程序集与原生组件，并使用独立的测试姿态配置。保留基础 profiles 表项，不带真实玩家资料。
@@ -36,3 +36,14 @@ python -B -X utf8 tests/roundtrip.py --decoded .local/full-inspection/decoded --
 ```
 
 测试会复制夹具到一次性目录，再分别模拟进程占用和空闲，调用真实导入组件。覆盖第 1 格全新安装、第 10 格原地升级、语音补装、冲突、满槽、签名拒绝、姿态修复、部件修复、卸载与撤销。测试脚本不打入安装器。
+
+## 回滚和覆盖安装
+
+[写入与撤销测试](../tests/transaction.py) 只操作自动创建的临时目录。它会模拟写入冲突、文件占用和用户在检查后修改了文件的情况。覆盖安装测试使用两个版本号相同、签名有效且模型或姿态不同的本地构建。把较早构建的包传给 `--prior`。
+
+```powershell
+python -B -X utf8 tests/transaction.py .local/full-inspection/decoded .local/transaction.json
+python -B -X utf8 tests/roundtrip.py --decoded .local/full-inspection/decoded --fixture .local/fixtures --beta 9 --prior .local/earlier-build.gmpack --same-version --report .local/refresh.json
+```
+
+安装后单独替换语音或头像，会触发冲突保护。已登记的语音流如果被截断且仍保留和本包一致的完整文件头，允许修复。测试还会检查未收录的启动器、未知整合包版本、穿戴中的皮肤和使用中的语音，确认不会误写或误删。

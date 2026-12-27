@@ -78,7 +78,8 @@ internal sealed class Installer:Form {
             case "uninstall":return "卸载";case "undo":return "撤销上次变更";default:return "检测";}
     }
     internal Installer(string app,string chosen,string initial){
-        Text="Gemini 星瞳 · 皮肤安装器";
+        Text="Gemini 皮肤安装器";
+        Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         AutoScaleMode=AutoScaleMode.None;
         FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;
         BackColor=Color.White;ForeColor=Style.Ink;DoubleBuffered=true;AllowDrop=true;
@@ -94,8 +95,8 @@ internal sealed class Installer:Form {
         details.LinkClicked+=(s,e)=>Explain();
         primary.Click+=async (s,e)=>await Action(verb);
         folder.Enter+=(s,e)=>Invalidate();
-        folder.Leave+=(s,e)=>Invalidate();
-        folder.TextChanged+=(s,e)=>{if(!changing&&!busy){report=null;Render();}};
+        folder.Leave+=(s,e)=>{FitFolder();Invalidate();};
+        folder.TextChanged+=(s,e)=>{FitFolder();if(!changing&&!busy){report=null;Render();}};
         folder.KeyDown+=async (s,e)=>{if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;await Action("check");}};
         voice.CheckedChanged+=async (s,e)=>{if(!busy&&!changing&&report!=null)await Action("check");};
         DragEnter+=(s,e)=>{if(!busy&&e.Data.GetDataPresent(DataFormats.FileDrop))e.Effect=DragDropEffects.Copy;};
@@ -112,7 +113,7 @@ internal sealed class Installer:Form {
         KeyDown+=async(s,e)=>{if(e.KeyCode==Keys.F5&&!busy){e.Handled=true;await Action("check");}};
         Shown+=async(s,e)=>{
             using(var g=CreateGraphics()) ApplyScale(g.DpiX/96f);
-            CenterToScreen();more.Focus();await Action("check");
+            CenterToScreen();more.Focus();FitFolder();await Action("check");
         };
         Render();
     }
@@ -123,6 +124,13 @@ internal sealed class Installer:Form {
         if(!fonts.ContainsKey(id))fonts[id]=new Font("Microsoft YaHei UI",D(n),bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel);
         return fonts[id];
     }
+    void FitFolder(){
+        int size=14;
+        while(size>10 && TextRenderer.MeasureText(folder.Text,F(size)).Width>folder.Width-D(5)) size--;
+        folder.Font=F(size); folder.Top=D(147)-folder.Height/2;
+        tips.SetToolTip(folder,folder.Text);
+        if(!folder.Focused){folder.Select(0,0);if(folder.IsHandleCreated)folder.ScrollToCaret();}
+    }
     internal void ApplyScale(float factor){
         var work=Screen.FromControl(this).WorkingArea;
         scale=Math.Max(.8f,Math.Min(factor,Math.Min((work.Width-40)/506f,(work.Height-84)/372f)));
@@ -130,8 +138,8 @@ internal sealed class Installer:Form {
         // small font cache alive until all child handles have been destroyed.
         SuspendLayout();
         Font=F(14);ClientSize=new Size(D(506),D(372));
-        folder.Font=F(14); folder.Bounds=R(39,133,318,24);
-        folder.Top=D(147)-folder.Height/2;
+        folder.Bounds=R(39,133,318,24);
+        FitFolder();
         browse.Bounds=R(382,126,98,42);
         voice.Bounds=R(27,178,234,32);details.Bounds=R(381,178,98,32);
         summary.Bounds=R(47,252,430,38);summary.ForeColor=Style.Muted;summary.Font=F(13);
@@ -160,10 +168,11 @@ internal sealed class Installer:Form {
             using(var bg=new SolidBrush(Color.FromArgb(222,216,255)))g.FillRectangle(bg,badge);
             g.DrawImage(avatar,badge);g.Restore(before);
         }else g.DrawIcon(Icon,badge);
-        Style.Text(g,"Gemini 星瞳",F(22,true),Style.Ink,R(99,13,251,33));
+        Style.Text(g,"Gemini 皮肤安装器",F(20,true),Style.Ink,R(99,13,251,33));
         Style.Text(g,"黑夜君临  ·  基米自制皮肤",F(13),Style.Muted,R(100,46,270,23));
         string version=(report==null||String.IsNullOrEmpty(report.packageVersion))?Build.Version:report.packageVersion;
         Style.Text(g,"v"+version,F(13,true),Style.Violet,R(386,28,94,30),true);
+        if(version!=Build.Version) Style.Text(g,"程序 "+Build.Version,F(10),Style.Muted,R(358,54,122,18),true);
         Style.Text(g,"基米安装目录",F(14,true),Style.Ink,R(26,95,220,26));
         Style.Fill(g,R(26,126,344,42),D(9),Color.White,folder.Focused?Style.Violet:Style.Line);
         using(var rule=new Pen(Style.Line))g.DrawLine(rule,D(26),D(217),D(480),D(217));
@@ -263,7 +272,7 @@ internal sealed class Installer:Form {
             "将安装或更新 Gemini 皮肤，变更前会自动备份。";
         if(op=="install"||op=="repair") note+="\r\n"+(voice.Checked&&report.voiceAvailable?"同步安装角色语音。":"保留现有语音。");
         note+="\r\n\r\n"+report.app+"\r\n"+report.slot+"    皮肤包 v"+report.packageVersion;
-        return MessageBox.Show(this,note,ActionName(op)+" · Gemini 星瞳",MessageBoxButtons.OKCancel,MessageBoxIcon.Information,
+        return MessageBox.Show(this,note,ActionName(op)+" · Gemini 皮肤安装器",MessageBoxButtons.OKCancel,MessageBoxIcon.Information,
             MessageBoxDefaultButton.Button2)==DialogResult.OK;
     }
     async Task Action(string op){

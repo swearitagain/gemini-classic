@@ -12,7 +12,7 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 SRC = HERE / "src"
-VERSION = "0.3.5"
+VERSION = "0.3.8"
 RUNTIME = ("LICENSE.txt python.exe python3.dll python314.dll python314.zip python314._pth "
            "select.pyd unicodedata.pyd libcrypto-3-x64.dll libffi-8.dll vcruntime140.dll "
            "vcruntime140_1.dll zlib1.dll _bz2.pyd _ctypes.pyd _decimal.pyd _hashlib.pyd "
@@ -90,6 +90,9 @@ def build(opt, work):
             (work/"portrait.png").write_bytes(skin.read("payload/portrait.png"))
         resources.update({"portrait.png":work/"portrait.png", "skin.gmpack":opt.pack, "voice.txt":opt.notice})
     ui = HERE / "ui"
+    identity = ElementTree.parse(ui/"app.manifest").getroot().find("{*}assemblyIdentity")
+    if identity is None or identity.get("version") != VERSION+".0":
+        raise ValueError("Manifest version must match installer version")
     refs = ["/r:System"+suffix+".dll" for suffix in
             ("",".Core",".Windows.Forms",".Drawing",".Web.Extensions",".IO.Compression")]
     compile("Gemini.exe", [*sorted(ui.glob("*.cs")),work/"Build.cs"],

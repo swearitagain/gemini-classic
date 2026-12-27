@@ -1,0 +1,30 @@
+{
+  "tests": [
+    {
+      "test": "preserve concurrent file edit during a failed install",
+      "passed": true
+    },
+    {
+      "test": "ordinary write failure restores earlier bytes",
+      "passed": true
+    },
+    {
+      "test": "failed undo restores newer state and remains retryable",
+      "passed": true
+    },
+    {
+      "test": "undo after lock release",
+      "passed": true
+    },
+    {
+      "test": "pre-commit change refused",
+      "passed": true
+    },
+    {
+      "test": "active game blocked",
+      "passed": true
+    }
+  ],
+  "legacy": false,
+  "manager": "f16b51024115a9d9533f799cb6a2c1bf883eee014e74acfa1884c33d9e7351bf"
+}

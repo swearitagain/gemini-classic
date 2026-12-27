@@ -1,8 +1,10 @@
-# Gemini 星瞳
+# Gemini 皮肤安装器
+
+当前源码为 **0.3.8**。窗口可以自动查找桌面上的基米安装目录。安装会在游戏或启动器运行时暂停。语音文件或头像被其他来源的文件替换时，管理器会提示冲突，保留现有文件。遇到写入失败会按备份回滚，解除文件占用后可重试撤销。
 
 适用于《艾尔登法环 黑夜君临》基米整合包的 Windows 单文件安装器。已用 **2.8.2 beta8 和 beta9** 的导入组件及 30 槽衣柜做过隔离测试。
 
-[下载公开安装器](https://github.com/swearitagain/gemini-classic/releases/download/v0.3.5/Gemini-Installer-v0.3.5.exe)  ·  [版本记录与校验值](https://github.com/swearitagain/gemini-classic/releases/tag/v0.3.5)
+[下载 0.3.8 安装器](https://github.com/swearitagain/gemini-classic/releases/download/v0.3.8/Gemini-Installer-v0.3.8.exe)  ·  [0.3.8 版本记录与校验值](https://github.com/swearitagain/gemini-classic/releases/tag/v0.3.8)
 
 **公开版只含安装器。** 需要另有本项目签名的 `.gmpack` 皮肤包。已经持有完整版的用户可以直接运行完整版，无需下载第二个程序。
 
@@ -26,4 +28,4 @@
 
 [窗口与操作逻辑](ui/Installer.cs) · [安装和回滚](src/manager.py) · [签名核验](src/Bridge.cs.in) · [导入桥接](src/Import.cs) · [构建及测试步骤](docs/build.md)
 
-公开仓库和附件不含 Gemini 角色模型、贴图、角色配音、基米整合包文件或签名私钥。程序内置 Python 运行库，相关许可见「更多 → 关于与许可」。已完成的测试限于安装器与隔离副本，不涵盖其他玩家的电脑、联机同步或所有后续版本。
+本仓库源码和纯安装器不含 Gemini 角色模型、贴图、角色配音、基米整合包文件或签名私钥。程序内置 Python 运行库，相关许可见「更多 → 关于与许可」。在 ROG Ally 上完成了 2.8.2 beta9 的安装和游戏内验证。尚未验证联机同步或所有后续版本。

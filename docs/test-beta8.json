@@ -2,12 +2,18 @@
   "beta": 8,
   "passed": [
     "running game blocks writes",
+    "unknown launcher blocks initial import",
+    "unknown game version cannot import a skin",
     "all 30 slots occupied",
     "same-name conflict",
     "native install + repeat check at slot 1",
     "voice opt-out followed by voice-only add",
+    "foreign voice or icon after a valid installation stays protected",
+    "truncated owned stream repaired using the signed header",
     "restore pose registration",
+    "equipped skin protected",
     "active voice protected",
+    "exact original registry after uninstall",
     "uninstall, preserve unrelated entries and undo",
     "bad signature rejected"
   ],

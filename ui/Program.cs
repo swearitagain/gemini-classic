@@ -12,7 +12,7 @@ internal static class Program {
         bool first;
         using (var gate=new Mutex(true,@"Local\GeminiClassic.OfflineInstaller",out first)){
             if(!first){
-                MessageBox.Show("安装器正在运行。请回到已打开的窗口。","Gemini 星瞳");
+                MessageBox.Show("安装器正在运行。请回到已打开的窗口。","Gemini 皮肤安装器");
                 return 1;
             }
             try {
@@ -33,7 +33,7 @@ internal static class Program {
                 }
                 return 0;
             } catch(Exception e) {
-                MessageBox.Show("无法打开安装器。\r\n"+e.Message,"Gemini 星瞳",MessageBoxButtons.OK,MessageBoxIcon.Error);
+                MessageBox.Show("无法打开安装器。\r\n"+e.Message,"Gemini 皮肤安装器",MessageBoxButtons.OK,MessageBoxIcon.Error);
                 return 1;
             } finally {gate.ReleaseMutex();}
         }

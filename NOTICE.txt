@@ -1,4 +1,4 @@
-Gemini 星瞳 · 皮肤安装器
+Gemini 皮肤安装器
 https://github.com/swearitagain/gemini-classic
 
 这是适用于基米整合包的个人制作工具。公开版需要另选同一项目签名的 .gmpack 文件，完整包已随附皮肤。安装器不会下载皮肤或上传本机数据。

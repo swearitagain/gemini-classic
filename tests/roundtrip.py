@@ -58,6 +58,26 @@ def run(args):
             passed('running game blocks writes')
         assert app.resolve().is_relative_to(test) and (app/'NightreignModLauncher.exe').stat().st_size==0
         with patch.object(m,"running_game_processes",return_value=[]):
+            launcher=app/'NightreignModLauncher.Core.dll'
+            original_core=launcher.read_bytes()
+            launcher.write_bytes(b'unknown launcher fixture')
+            c=scan()
+            expect(not c['canInstall'] and not c['canRepair'] and c['status']=='版本不支持',c)
+            try:mutate(c,'install')
+            except m.ManagerError:pass
+            else:raise AssertionError('unknown launcher imported the skin')
+            assert not us.exists() and not state.exists() and base==cfg.read_bytes()
+            launcher.write_bytes(original_core)
+            passed('unknown launcher blocks initial import')
+            release=data/'Runtime/release-version.json'
+            original_release=release.read_bytes()
+            release.write_text(json.dumps({'releaseId':'future-test-version'}),'utf8')
+            us.write_bytes(m.encode_user_skins([]))
+            c=scan()
+            expect(not c['canInstall'] and not c['canRepair'],c)
+            assert not state.exists() and cfg.read_bytes()==base
+            release.write_bytes(original_release)
+            passed('unknown game version cannot import a skin')
             rows=[fixture(n)for n in range(30)]
             us.write_bytes(m.encode_user_skins(rows))
             c=scan()
@@ -76,7 +96,23 @@ def run(args):
             c=scan(prev,voice=args.beta==9)
             expect(c['slot']==selected and c['status']=='已安装' and not c['canInstall'],c)
             passed('native install + repeat check at slot '+str(selected+1))
-            if args.prior:
+            if args.same_version:
+                original=c['receipt']
+                c=scan()
+                with zipfile.ZipFile(prev) as a, zipfile.ZipFile(pack) as b:
+                    before_manifest=json.loads(a.read('manifest.json'))
+                    current_manifest=json.loads(b.read('manifest.json'))
+                model_changed=before_manifest['skin']['zipSha256']!=current_manifest['skin']['zipSha256']
+                pose_changed=before_manifest['pose']['templateSha256']!=current_manifest['pose']['templateSha256']
+                assert model_changed or pose_changed
+                expect(c['canRepair'] and c['needsSkinStage']==model_changed and c['slot']==selected,c)
+                mutate(c,'repair')
+                c=scan()
+                expect(c['status']=='已安装' and c['receipt']['packSha256']==m.sha256_file(pack) and c['slot']==selected,c)
+                if not model_changed:
+                    assert original['skinFiles']==c['receipt']['skinFiles'] and original['poseFile']!=c['receipt']['poseFile']
+                passed('same version refresh after changed signed '+('model' if model_changed else 'pose only'))
+            elif args.prior:
                 c=scan()
                 expect(c['canInstall'] and c['slot']==selected,c)
                 mutate(c,'install')
@@ -94,6 +130,25 @@ def run(args):
                 expect(c['voiceInfo']['state']=='ok',c)
                 passed('voice opt-out followed by voice-only add')
             assert m.read_user_skins(us)[1][:selected]==rows[:selected]
+            for key in ('voiceDest','iconDest'):
+                resource=c['voiceInfo'][key]
+                expected=resource.read_bytes()
+                resource.write_bytes(b'independent replacement')
+                blocked=scan()
+                expect(blocked['voiceInfo']['state']=='conflict' and not blocked['voiceInfo']['managed'],blocked)
+                expect(not blocked['canInstall'] and not blocked['canRepair'],blocked)
+                assert resource.read_bytes()==b'independent replacement'
+                resource.write_bytes(expected)
+            passed('foreign voice or icon after a valid installation stays protected')
+            resource=c['voiceInfo']['voiceDest']
+            expected=resource.read_bytes()
+            resource.write_bytes(expected[:-512])
+            broken=scan()
+            expect(broken['canRepair'] and broken['voiceInfo']['state']=='corrupt',broken)
+            mutate(broken,'repair')
+            c=scan()
+            expect(resource.read_bytes()==expected and c['status']=='已安装',c)
+            passed('truncated owned stream repaired using the signed header')
             before=cfg.read_bytes()
             cfg.write_bytes(base)
             c=scan()
@@ -115,6 +170,14 @@ def run(args):
                 passed('damaged distant mesh restored')
             sel=data/'Runtime/Native/WardrobePanel/WardrobePanel/voice-selected.txt'
             sel.parent.mkdir(exist_ok=True,parents=True)
+            selection=sel.with_name('selections.txt')
+            selection.write_text('share_all 1\n10 -1 '+str(7900+selected)+' -1 -1 -1 -1 -1 -1 -1 -1 -1 50 0 0 0 0 0 0 0 0 100 0 0 100 100 100 -1 0\n','ascii')
+            ctx=scan()
+            try:mutate(ctx,'uninstall')
+            except m.ManagerError:pass
+            else:raise AssertionError('equipped skin was removed')
+            selection.unlink()
+            passed('equipped skin protected')
             sel.write_text('27175','ascii')
             ctx=scan()
             try:mutate(ctx,'uninstall')
@@ -128,6 +191,8 @@ def run(args):
             c=scan()
             expect(c['canInstall'] and c['canUndo'] and c['voiceInfo']['state']=='absent',c)
             assert m.read_user_skins(us)[1]==rows[:selected]
+            assert cfg.read_bytes()==base
+            passed('exact original registry after uninstall')
             mutate(c,'undo')
             c=scan()
             expect(c['status']=='已安装' and c['voiceInfo']['state']=='ok' and c['slot']==selected,c)
@@ -149,6 +214,7 @@ if __name__=='__main__':
     ap.add_argument('--fixture',type=Path,required=True)
     ap.add_argument('--decoded',type=Path,required=True)
     ap.add_argument('--prior',type=Path)
+    ap.add_argument('--same-version',action='store_true',help='Use a different signed prior build at the same version')
     ap.add_argument('--report',type=Path,required=True)
     ap.add_argument('--beta',type=int,choices=(8,9),required=True)
     if not __debug__:raise ValueError('Assertions required')
