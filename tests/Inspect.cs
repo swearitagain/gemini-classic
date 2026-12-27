@@ -35,6 +35,8 @@ class Inspect {
         var resources=app.GetManifestResourceNames();
         Console.WriteLine(String.Join(", ",resources));
         bool full=Array.IndexOf(resources,"skin.gmpack")>=0;
+        bool workshop=Array.IndexOf(resources,"program.zip")<0;
+        if(workshop&&resources.Length!=0)throw new Exception("Workshop must not embed any managed resources");
         if(!full&&Array.IndexOf(resources,"portrait.png")>=0)throw new Exception("Private image in framework");
         string root;
         using(var process=(IDisposable)Construct(type)) {
@@ -42,8 +44,14 @@ class Inspect {
             core.GetField("Root",Static).SetValue(null,root);
             var pack=(string)type.GetProperty("DefaultPack",Instance).GetValue(process,null);
             if(full&&!File.Exists(pack))throw new Exception("Missing package");
-            if(!full&&File.Exists(pack))throw new Exception("Test from a directory with no adjacent pack");
-            foreach(var f in Directory.GetFiles(root,"*",SearchOption.AllDirectories)){
+            if(workshop) {
+                if(root!=Path.GetDirectoryName(file)||pack!=Path.Combine(root,"Gemini皮肤.gmpack")||!File.Exists(pack))
+                    throw new Exception("Workshop did not use the adjacent package");
+                var notice=(string)type.GetMethod("Notice",Static).Invoke(null,null);
+                if(!notice.Contains("HachiMic")||!notice.Contains("PYTHON SOFTWARE FOUNDATION"))
+                    throw new Exception("Missing licenses");
+            } else if(!full&&File.Exists(pack))throw new Exception("Test from a directory with no adjacent pack");
+            if(!workshop)foreach(var f in Directory.GetFiles(root,"*",SearchOption.AllDirectories)){
                 string to=Path.Combine(dest,"decoded",f.Substring(root.Length+1));
                 Directory.CreateDirectory(Path.GetDirectoryName(to));File.Copy(f,to,false);
             }
@@ -65,9 +73,9 @@ class Inspect {
                     window.Icon=Icon.ExtractAssociatedIcon(file);
                     if(name!="missing")ui.GetMethod("Present",Instance).Invoke(window,new[]{r});
                     string actual=(string)ui.GetField("verb",Instance).GetValue(window);
-                    string expected=!full?"pack":name=="missing"?"browse":name=="ready"||name=="update"?"install":name=="repair"?"repair":"check";
+                    string expected=!(full||workshop)?"pack":name=="missing"?"browse":name=="ready"||name=="update"?"install":name=="repair"?"repair":"check";
                     if(actual!=expected)throw new Exception("Unexpected action "+actual);
-                    if(full && name=="installed"){
+                    if((full||workshop) && name=="installed"){
                         if(ui.GetField("heightChoice",Instance)!=null)throw new Exception("Unexpected install-time switch");
                         if(ui.GetMethod("ShowLighting",Instance)==null)throw new Exception("Missing lighting diagnostic");
                         if(ui.GetMethod("HeightAvailable",Instance)==null)throw new Exception("Missing optional preset");
@@ -91,9 +99,9 @@ class Inspect {
                         }
                     }
                 }
-                if(!full)break;
+                if(!full&&!workshop)break;
             }
-            if(args.Length>2&&full){
+            if(args.Length>2&&(full||workshop)){
                 var target=Path.GetFullPath(args[2]);
                 if(!File.Exists(Path.Combine(target,".gemini-test")))throw new Exception("Fixture only");
                 Environment.SetEnvironmentVariable("LOCALAPPDATA",Path.Combine(dest,"state"));
@@ -102,7 +110,12 @@ class Inspect {
                 if(!(bool)report.GetProperty("ok").GetValue(result,null))throw new Exception("Check failed");
             }
         }
-        if(Directory.Exists(root))throw new Exception("Temporary runtime left behind");
-        Console.WriteLine("Runtime cleanup passed.");
+        if(workshop){
+            if(!File.Exists(Path.Combine(root,"manager.py")))throw new Exception("Workshop files were removed");
+            Console.WriteLine("Workshop managed resources empty. Adjacent files retained.");
+        }else{
+            if(Directory.Exists(root))throw new Exception("Temporary runtime left behind");
+            Console.WriteLine("Runtime cleanup passed.");
+        }
     }
 }

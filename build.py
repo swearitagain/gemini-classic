@@ -65,19 +65,31 @@ def build(opt, work):
                                    encoding="utf8", newline="\n")
     files = {name:work/name for name in ("Bridge.exe", "Import8.dll", "Import9.dll", "manager.py")}
     files.update({"runtime/"+name:opt.runtime/name for name in RUNTIME})
-    with zipfile.ZipFile(work/"program.zip", "w", compression=zipfile.ZIP_DEFLATED, compresslevel=5) as z:
-        for name, src in files.items():
-            if not src.is_file() or src.is_symlink():
-                raise ValueError("Expected a regular file: "+name)
-            z.write(src, name)
+    for name, src in files.items():
+        if not src.is_file() or src.is_symlink():
+            raise ValueError("Expected a regular file: "+name)
+    if opt.workshop and not opt.pack:
+        raise ValueError("The workshop ZIP needs a signed skin package")
     compile("Badge.exe", [HERE/"tools/Badge.cs"], ["/r:System.Drawing.dll"])
     run([work/"Badge.exe", "app.ico"], work)
     (work/"badge.png").write_bytes((work/"app.ico").read_bytes()[22:])
-    checksum = sha(work/"program.zip").upper()
+    ui = HERE / "ui"
+    sources = sorted(ui.glob("*.cs"))
+    if opt.workshop:
+        # The workshop reviews each executable as a separate, byte-identical attachment.
+        sources[sources.index(ui/"Resources.cs")] = HERE/"workshop/Resources.cs"
+        table = ",\n".join('{"'+name+'","'+sha(src).upper()+'"}' for name,src in files.items())
+        checks = 'internal static readonly string[,] Files = {' + table + '};'
+        resources = {}
+    else:
+        with zipfile.ZipFile(work/"program.zip", "w", compression=zipfile.ZIP_DEFLATED, compresslevel=5) as z:
+            for name, src in files.items():
+                z.write(src, name)
+        checks = 'internal const string ProgramHash="' + sha(work/"program.zip").upper() + '";'
+        resources = {"badge.png":work/"badge.png", "program.zip":work/"program.zip", "about.txt":HERE/"NOTICE.txt",
+                     "python.txt":opt.runtime/"LICENSE.txt"}
     (work/"Build.cs").write_text('internal static class Build {internal const string Version="'
-        + VERSION + '";internal const string ProgramHash="' + checksum + '";}\n', encoding="ascii")
-    resources = {"badge.png":work/"badge.png", "program.zip":work/"program.zip", "about.txt":HERE/"NOTICE.txt",
-                 "python.txt":opt.runtime/"LICENSE.txt"}
+        + VERSION + '";\n' + checks + '}\n', encoding="ascii")
     if opt.pack:
         if not opt.notice:
             raise ValueError("Supply the voice notice together with the full edition")
@@ -88,19 +100,30 @@ def build(opt, work):
              work,opt.pack,VERSION], work)
         with zipfile.ZipFile(opt.pack) as skin:
             (work/"portrait.png").write_bytes(skin.read("payload/portrait.png"))
-        resources.update({"portrait.png":work/"portrait.png", "skin.gmpack":opt.pack, "voice.txt":opt.notice})
-    ui = HERE / "ui"
+        if opt.workshop:
+            files.update({"Gemini皮肤.png":work/"portrait.png", "Gemini皮肤.gmpack":opt.pack,
+                          "NOTICE.txt":HERE/"NOTICE.txt", "HachiMic-录音许可.md":opt.notice,
+                          "使用说明.md":HERE/"workshop/使用说明.md"})
+        else:
+            resources.update({"portrait.png":work/"portrait.png", "skin.gmpack":opt.pack, "voice.txt":opt.notice})
     identity = ElementTree.parse(ui/"app.manifest").getroot().find("{*}assemblyIdentity")
     if identity is None or identity.get("version") != VERSION+".0":
         raise ValueError("Manifest version must match installer version")
     refs = ["/r:System"+suffix+".dll" for suffix in
             ("",".Core",".Windows.Forms",".Drawing",".Web.Extensions",".IO.Compression")]
-    compile("Gemini.exe", [*sorted(ui.glob("*.cs")),work/"Build.cs"],
+    compile("Gemini.exe", [*sources,work/"Build.cs"],
             ["/noconfig", "/target:winexe", "/win32manifest:"+str(ui/"app.manifest"),
              "/win32icon:app.ico", *refs, *["/resource:"+str(file)+","+key for key,file in resources.items()]])
-    output = opt.output / ("Gemini-" + ("Full" if opt.pack else "Installer") + "-v"+VERSION+".exe")
-    output.parent.mkdir(parents=True, exist_ok=True)
-    os.replace(work/"Gemini.exe", output)
+    if opt.workshop:
+        files["Gemini皮肤管理器.exe"] = work/"Gemini.exe"
+        output = opt.output / f"Gemini皮肤_安装管理器_v{VERSION}.zip"
+        with zipfile.ZipFile(work/output.name, "x", compression=zipfile.ZIP_DEFLATED, compresslevel=5) as z:
+            for name, src in files.items():
+                z.write(src, "Gemini皮肤/"+name, compress_type=zipfile.ZIP_STORED if src==opt.pack else None)
+        os.replace(work/output.name, output)
+    else:
+        output = opt.output / ("Gemini-" + ("Full" if opt.pack else "Installer") + "-v"+VERSION+".exe")
+        os.replace(work/"Gemini.exe", output)
     print(output.name, output.stat().st_size, sha(output))
 
 
@@ -109,6 +132,7 @@ if __name__ == "__main__":
     ap.add_argument("--runtime", type=Path, required=True)
     ap.add_argument("--references", type=Path, required=True)
     ap.add_argument("--pack", type=Path)
+    ap.add_argument("--workshop", action="store_true", help="Build an unpacked manager and skin in one ZIP")
     ap.add_argument("--notice", type=Path)
     ap.add_argument("--output", type=Path, default=HERE/"dist")
     args=ap.parse_args()

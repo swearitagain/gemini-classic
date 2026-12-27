@@ -13,9 +13,16 @@
 ```powershell
 python -B -X utf8 build.py --runtime .local/runtime --references .local/references
 python -B -X utf8 build.py --runtime .local/runtime --references .local/references --pack .local/Gemini.gmpack --notice .local/voice-license.md
+python -B -X utf8 build.py --workshop --runtime .local/runtime --references .local/references --pack .local/Gemini.gmpack --notice .local/voice-license.md
 ```
 
-两条命令独立。第一条生成纯程序，第二条生成带资源的完整程序。产物位于 `dist`。程序启动时把内置运行库解到随机临时目录，退出时清理本次创建的文件。用户选择的皮肤包只作为数据读取。构建脚本会将开发后端模板切换到发布模式，安装时再次验证签名和载荷摘要。
+三条命令独立，产物都在 `dist`。前两条分别生成纯程序和带皮肤的单文件安装器，启动时在临时目录展开程序组件。第三条生成工坊 ZIP。各版本在安装时都会验证皮肤包签名和载荷摘要。
+
+### 工坊目录版
+
+将 ZIP 解压到空目录，运行 `Gemini皮肤/Gemini皮肤管理器.exe`。管理器使用自身所在的目录，核对程序文件摘要，再调用同目录下的脚本和 Python 运行库。界面资源来自独立的 PNG。退出时保留整个解压目录。相关代码在 [workshop/Resources.cs](../workshop/Resources.cs)。
+
+提交工坊时，请从该 ZIP 解压出的文件夹中选择全部 EXE 和 DLL，包括 runtime 子目录。当前共 12 个。使用同一份 ZIP 提供下载和审核附件，避免分别编译产生差异。
 
 ## 验证
 
@@ -26,7 +33,11 @@ $csc = Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 & $csc /nologo /platform:x64 /codepage:65001 /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll /out:dist\Inspect.exe tests\Inspect.cs
 & .\dist\Inspect.exe .\dist\Gemini-Installer-v1.0.2.exe .local\public-inspection
 & .\dist\Inspect.exe .\dist\Gemini-Full-v1.0.2.exe .local\full-inspection
+Expand-Archive -LiteralPath '.\dist\Gemini皮肤_安装管理器_v1.0.2.zip' -DestinationPath .local\workshop
+& .\dist\Inspect.exe '.\.local\workshop\Gemini皮肤\Gemini皮肤管理器.exe' .local\workshop-inspection
 ```
+
+检验工坊版时，下面命令的 `--decoded` 直接指向 `.local/workshop/Gemini皮肤`。
 
 [roundtrip.py](../tests/roundtrip.py) 需要仅用于测试的独立夹具。根目录含 `Game` 和 `beta8`、`beta9` 两个参考副本。Game 内需有零字节 nightreign.exe 和自备的本地压缩组件。每个副本的 Launcher/App 下放零字节 NightreignModLauncher.exe、.gemini-test 标记、对应程序集与原生组件，并使用独立的测试姿态配置。保留基础 profiles 表项，不带真实玩家资料。
 
