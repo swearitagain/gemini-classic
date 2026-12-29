@@ -28,7 +28,7 @@ class Inspect {
         Directory.CreateDirectory(dest);
         var app=Assembly.LoadFrom(file);
         var identity=app.GetName().Version;
-        if(identity.ToString()!="1.0.3.0")throw new Exception("Unexpected assembly version "+identity);
+        if(identity.ToString()!="1.0.4.0")throw new Exception("Unexpected assembly version "+identity);
         var type=app.GetType("RuntimeFiles",true);var ui=app.GetType("Installer",true);
         var report=app.GetType("Report",true);var core=app.GetType("Core",true);
         var json=new JavaScriptSerializer();
@@ -61,7 +61,7 @@ class Inspect {
                 set("ok",name!="conflict");set("canInstall",name=="ready"||name=="update"||name=="blocked"||name=="upgradeAndRegister");
                 set("canUninstall",name=="repair"||name=="installed");set("canRepair",name=="repair"||name=="register"||name=="upgradeAndRegister");
                 set("registrationOnly",name=="register"||name=="upgradeAndRegister");
-                set("writeBlocked",name=="blocked");set("packageVersion",identity.ToString(3));set("gameVersion","2.8.2 beta11");
+                set("writeBlocked",name=="blocked");set("packageVersion",identity.ToString(3));set("gameVersion","2.8.2 beta13");
                 set("slot",name=="ready"?"可用第 1 格 · 7900":"第 10 格 · 7909");
                 set("installedVersion",name=="ready"?"未安装":name=="update"||name=="upgradeAndRegister"?"1.0.1":identity.ToString(3));
                 set("status",name=="installed"?"已安装":name=="conflict"?"存在冲突":name=="repair"?"需修复":"未安装");

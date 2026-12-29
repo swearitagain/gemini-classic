@@ -19,5 +19,12 @@
     "coreclr.dll": "bbbcaedb369617695280caaa60cda1aba4fa3c5b557532a89d9f4a9174a5b692",
     "Data/Runtime/Native/WardrobePanel/WardrobePanel.dll": "77853fe709f0765195eb2cae0042da1dcaedc5423bd6598469cf6f9d384e3a29",
     "Data/Runtime/Native/SponsorPose/NR-PoseRetarget.dll": "becfd97c7cfde76a78905630836aab6d1feddc9b5adcadf3123e933199f2e175"
+  },
+  "2.8.2-preview-13": {
+    "NightreignModLauncher.Core.dll": "790dd387b11869b354cf693529fe0899e76db7bc369c3f4da2a5dfe6d4e396b1",
+    "NightreignModLauncher.Infrastructure.dll": "a22a14717dcdfb567fd0525bc5bb14e31748d6aea2d07f9aed6f3a28a9546126",
+    "coreclr.dll": "bbbcaedb369617695280caaa60cda1aba4fa3c5b557532a89d9f4a9174a5b692",
+    "Data/Runtime/Native/WardrobePanel/WardrobePanel.dll": "5fe489c782f382a629ff888786ef1144b38dcb0980cdf312c7b63e31fea442ca",
+    "Data/Runtime/Native/SponsorPose/NR-PoseRetarget.dll": "becfd97c7cfde76a78905630836aab6d1feddc9b5adcadf3123e933199f2e175"
   }
 }

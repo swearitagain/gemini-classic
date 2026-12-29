@@ -1,6 +1,6 @@
-# Gemini 1.0.3 工坊目录版
+# Gemini 1.0.4 工坊目录版
 
-完整安装包在 GitHub 上名为 `Gemini-Skin-Full-v1.0.3.zip`，在夸克网盘上名为 `Gemini皮肤_安装管理器_v1.0.3.zip`。解压后打开 `Gemini皮肤管理器.exe`。详细步骤见[使用说明](使用说明.md)。
+完整安装包在 GitHub 上名为 `Gemini-Skin-Full-v1.0.4.zip`，在夸克网盘上名为 `Gemini皮肤_安装管理器_v1.0.4.zip`。解压后打开 `Gemini皮肤管理器.exe`。详细步骤见[使用说明](使用说明.md)。
 
 ## 对照源码
 
@@ -16,10 +16,10 @@
 
 ## 核对工坊下载包
 
-[文件清单](contents-v1.0.3.json) 记录了此次提交的 ZIP、24 个程序与脚本（含 manager.py、13 个 EXE 和 DLL、10 个 Python 扩展模块）、签名皮肤包的 SHA-256。程序相对路径从解压出的 `Gemini皮肤` 文件夹开始。校验的是实际送审文件，重新编译的二进制摘要可能不同。
+[文件清单](contents-v1.0.4.json) 记录了此次提交的 ZIP、24 个程序与脚本（含 manager.py、13 个 EXE 和 DLL、10 个 Python 扩展模块）、签名皮肤包的 SHA-256。程序相对路径从解压出的 `Gemini皮肤` 文件夹开始。校验的是实际送审文件，重新编译的二进制摘要可能不同。
 
 在下载目录运行以下命令可核对压缩包。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath '.\Gemini皮肤_安装管理器_v1.0.3.zip'
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\Gemini皮肤_安装管理器_v1.0.4.zip'
 ```

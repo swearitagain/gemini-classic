@@ -13,9 +13,9 @@ api = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(api)
 
 
-PREVIOUS = "1.0.2"
-CURRENT = "1.0.3"
-EXPECTED = {"0.3.5", "1.0.0", "1.0.1", "1.0.2", "1.0.3"}
+PREVIOUS = "1.0.3"
+CURRENT = "1.0.4"
+EXPECTED = {"0.3.5", "1.0.0", "1.0.1", "1.0.2", "1.0.3", "1.0.4"}
 
 
 class Compatibility(unittest.TestCase):
@@ -64,12 +64,36 @@ class Compatibility(unittest.TestCase):
         self.assertEqual(api.import_support({}), (None, None))
         tables["supportedLaunchers"]["1.3.5"] = {"files": {"explicit": "version"}}
         tables["supportedRuntimes"]["2.8.2-preview-11"] = {"explicit": "release"}
+        tables["supportedRuntimes"]["2.8.2-preview-13"] = {"explicit": "newer-release"}
         runtimes, launchers = api.import_support(tables)
         self.assertEqual(runtimes, tables["supportedRuntimes"])
         self.assertEqual(launchers["1.3.5"], tables["supportedLaunchers"]["1.3.5"])
         for version in extra:
             tables["supportedLaunchers"][version] = {"files": {"explicit": "also-new"}}
         self.assertEqual(api.import_support(tables), (tables["supportedRuntimes"], tables["supportedLaunchers"]))
+
+    def test_beta13_with_existing_signed_manifest(self):
+        versions = json.loads((SOURCE / "versions.json").read_bytes())
+        extra = json.loads((SOURCE / "extra-launchers.json").read_bytes())
+        manifest = {
+            "supportedRuntimes": {
+                release: {k: v for k, v in files.items() if k.startswith("Data/")}
+                for release, files in versions.items() if release != "2.8.2-preview-13"
+            },
+            "supportedLaunchers": {"1.3.4": {"importDll": "Import9.dll"}, **extra},
+        }
+        before = json.dumps(manifest)
+        runtimes, launchers = api.import_support(manifest)
+        release = "2.8.2-preview-13"
+        self.assertIn(release, runtimes)
+        self.assertEqual(api.DISPLAY_VERSION_BY_RELEASE[release], "2.8.2 beta13")
+        self.assertEqual(api.IMPORT_DLL_BY_RELEASE[release], "Import11.dll")
+        self.assertEqual(launchers["1.3.7"]["importDll"], "Import11.dll")
+        self.assertEqual({**runtimes[release], **launchers["1.3.7"]["files"]}, versions[release])
+        self.assertEqual(len(runtimes[release]), 2)
+        self.assertNotEqual(runtimes[release], runtimes["2.8.2-preview-11"])
+        self.assertNotIn("2.8.2-preview-12", runtimes)
+        self.assertEqual(json.dumps(manifest), before)
 
     def setUp(self):
         temp = tempfile.TemporaryDirectory()

@@ -40,6 +40,7 @@ PUBLISHED_PACKS = {
     "1.0.1": "f37ec6d77f5aa8e46e928cb1a2762560afc83be2ecf53cd4f5452dd68008014d",
     "1.0.2": "c9add0a22f057a28eeae279f534e101b4e81cf5fa453641c002207ffbd386102",
     "1.0.3": "3d9f55ebcefec2ae506e27ecf28146a0ce0f3628e613019381bd5434e4590bc3",
+    "1.0.4": "cf4ece17860c08b2f17732378d5f78c4b2385220aaa1a1a9874c4f8986461516",
 }
 
 
@@ -68,11 +69,13 @@ IMPORT_DLL_BY_RELEASE = {
     "2.8.2-preview-8": "Import8.dll",
     "2.8.2-preview-9": "Import9.dll",
     "2.8.2-preview-11": "Import11.dll",
+    "2.8.2-preview-13": "Import11.dll",
 }
 DISPLAY_VERSION_BY_RELEASE = {
     "2.8.2-preview-8": "2.8.2 beta8",
     "2.8.2-preview-9": "2.8.2 beta9",
     "2.8.2-preview-11": "2.8.2 beta11",
+    "2.8.2-preview-13": "2.8.2 beta13",
 }
 
 # Older signed packages predate this launcher. Extend only their independently
@@ -80,6 +83,11 @@ DISPLAY_VERSION_BY_RELEASE = {
 BETA11_RUNTIME = {
     "Data/Runtime/Native/WardrobePanel/WardrobePanel.dll": "77853fe709f0765195eb2cae0042da1dcaedc5423bd6598469cf6f9d384e3a29",
     "Data/Runtime/Native/SponsorPose/NR-PoseRetarget.dll": "becfd97c7cfde76a78905630836aab6d1feddc9b5adcadf3123e933199f2e175",
+}
+# beta13 replaced only WardrobePanel. The pose runtime still matches beta11.
+BETA13_RUNTIME = {
+    **BETA11_RUNTIME,
+    "Data/Runtime/Native/WardrobePanel/WardrobePanel.dll": "5fe489c782f382a629ff888786ef1144b38dcb0980cdf312c7b63e31fea442ca",
 }
 LAUNCHER_135 = {
     "NightreignModLauncher.Core.dll": "e61d385056abe876e584420a1b56c64b6d27f3693ad26c5346059590565a9907",
@@ -107,6 +115,7 @@ def import_support(manifest):
     runtimes, launchers = dict(runtimes), dict(launchers)
     if "2.8.2-preview-9" in runtimes and "1.3.4" in launchers:
         runtimes.setdefault("2.8.2-preview-11", BETA11_RUNTIME)
+        runtimes.setdefault("2.8.2-preview-13", BETA13_RUNTIME)
         launchers.setdefault("1.3.5", {"importDll": "Import11.dll", "files": LAUNCHER_135})
         launchers.setdefault("1.3.6", {"importDll": "Import11.dll", "files": LAUNCHER_136})
         launchers.setdefault("1.3.7", {"importDll": "Import11.dll", "files": LAUNCHER_137})
@@ -1370,7 +1379,7 @@ def analyze(
 
     if supported_runtimes and supported_launchers:
         if release_id not in supported_runtimes:
-            version_errors.append(f"当前基米整合包版本 {release_id or '未知'} 不在支持列表（已适配 beta8 / beta9 / beta11）")
+            version_errors.append(f"当前基米整合包版本 {release_id or '未知'} 不在支持列表（已适配 beta8 / beta9 / beta11 / beta13）")
         else:
             for rel_dll, expected_hash in supported_runtimes[release_id].items():
                 fp = app / rel_dll
@@ -1411,7 +1420,7 @@ def analyze(
     else:
         supported = manifest.get("supportedVersions", {})
         if release_id not in supported or release_id not in IMPORT_DLL_BY_RELEASE:
-            version_errors.append(f"当前基米版本 {release_id or '未知'} 不在支持列表（已适配 beta8 / beta9 / beta11）")
+            version_errors.append(f"当前基米版本 {release_id or '未知'} 不在支持列表（已适配 beta8 / beta9 / beta11 / beta13）")
         else:
             for rel_dll, expected_hash in supported[release_id].items():
                 fp = app / rel_dll

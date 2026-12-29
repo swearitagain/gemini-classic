@@ -96,7 +96,8 @@ def run(args):
             c=scan()
             expect(not c['canInstall'] and c['hasConflict'],c)
             passed('same-name conflict')
-            selected=29 if args.beta==11 else 9 if args.beta==9 else 0
+            selected=29 if args.beta in (11,13) else 9 if args.beta==9 else 0
+            with_voice=args.beta!=8 or bool(args.prior)
             us.write_bytes(m.encode_user_skins(rows[:selected]))
             prev=args.prior or pack
             selection=data/m.HEIGHT_REL
@@ -107,13 +108,14 @@ def run(args):
                 plan=m.height_plan(c)
                 assert plan['mode']==mode,(plan,c['status'],c.get('runtimeMode'))
                 return plan
-            c=scan(prev,voice=args.beta in (9,11) or bool(args.prior))
+            c=scan(prev,voice=with_voice)
+            expect(c["gameVersion"] == f"2.8.2 beta{args.beta}" and c["runtimeMode"] == "full", c)
             expect(c['canInstall'] and c['freeSlot']==selected,c)
             mutate(c,'install')
             if check_height and not args.prior:
                 assert not selection.exists()
                 passed('new install never changes the selected outfit or hero height')
-            c=scan(prev,voice=args.beta in (9,11) or bool(args.prior))
+            c=scan(prev,voice=with_voice)
             expect(c['slot']==selected and c['status']=='已安装' and not c['canInstall'],c)
             passed('native install + repeat check at slot '+str(selected+1))
             if args.prior:
@@ -177,10 +179,10 @@ def run(args):
                 assert selection.read_bytes()==m.outfit_height(before_height,7900+selected,'fixed')
                 assert m.do_undo(app,state)['ok'] and selection.read_bytes()==before_height
                 passed('explicit 99 percent height then undo byte for byte')
-                c=scan(voice=args.beta in (9,11) or bool(args.prior))
+                c=scan(voice=with_voice)
                 plan=wardrobe(c,'fixed')
                 assert m.change_height(c,'fixed',plan['key'])['ok']
-                c=scan(voice=args.beta in (9,11) or bool(args.prior))
+                c=scan(voice=with_voice)
                 plan=wardrobe(c,'follow')
                 assert m.change_height(c,'follow',plan['key'])['ok']
                 assert selection.read_bytes()==before_height
@@ -222,7 +224,7 @@ def run(args):
             c=scan()
             expect(c['status']=='已安装' and cfg.read_bytes()==before,c)
             passed('restore pose registration')
-            if args.beta in (9,11):
+            if args.beta in (9,11,13):
                 fn=next(k for k in c['receipt']['skinFiles']if '_l.'in k)
                 part=us.parent/'content/parts'/fn
                 orig=m.sha256_file(part)
@@ -280,6 +282,6 @@ if __name__=='__main__':
     ap.add_argument('--decoded',type=Path,required=True)
     ap.add_argument('--prior',type=Path)
     ap.add_argument('--report',type=Path,required=True)
-    ap.add_argument('--beta',type=int,choices=(8,9,11),required=True)
+    ap.add_argument('--beta',type=int,choices=(8,9,11,13),required=True)
     if not __debug__:raise ValueError('Assertions required')
     run(ap.parse_args())

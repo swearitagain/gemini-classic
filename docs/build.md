@@ -31,15 +31,15 @@ python -B -X utf8 build.py --workshop --runtime .local/runtime --references .loc
 ```powershell
 $csc = Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 & $csc /nologo /platform:x64 /codepage:65001 /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll /out:dist\Inspect.exe tests\Inspect.cs
-& .\dist\Inspect.exe .\dist\Gemini-Installer-v1.0.3.exe .local\public-inspection
-& .\dist\Inspect.exe .\dist\Gemini-Full-v1.0.3.exe .local\full-inspection
-Expand-Archive -LiteralPath '.\dist\Gemini皮肤_安装管理器_v1.0.3.zip' -DestinationPath .local\workshop
+& .\dist\Inspect.exe .\dist\Gemini-Installer-v1.0.4.exe .local\public-inspection
+& .\dist\Inspect.exe .\dist\Gemini-Full-v1.0.4.exe .local\full-inspection
+Expand-Archive -LiteralPath '.\dist\Gemini皮肤_安装管理器_v1.0.4.zip' -DestinationPath .local\workshop
 & .\dist\Inspect.exe '.\.local\workshop\Gemini皮肤\Gemini皮肤管理器.exe' .local\workshop-inspection
 ```
 
 检验工坊版时，下面命令的 `--decoded` 直接指向 `.local/workshop/Gemini皮肤`。
 
-[roundtrip.py](../tests/roundtrip.py) 需要仅用于测试的独立夹具。根目录含 `Game` 和 `beta8`、`beta9` 或 beta11 的参考夹具。Game 内需有零字节 nightreign.exe 和自备的本地压缩组件。每个副本的 Launcher/App 下放零字节 NightreignModLauncher.exe、.gemini-test 标记、对应程序集与原生组件，并使用独立的测试姿态配置。保留基础 profiles 表项，不带真实玩家资料。
+[roundtrip.py](../tests/roundtrip.py) 需要仅用于测试的独立夹具。根目录含 `Game` 和对应的 beta8、beta9、beta11 或 beta13 参考夹具。beta13 使用已核验的 1.3.7 启动器和 Import11.dll，无需再编译一份导入组件。Game 内需有零字节 nightreign.exe 和自备的本地压缩组件。每个副本的 Launcher/App 下放零字节 NightreignModLauncher.exe、.gemini-test 标记、对应程序集与原生组件，并使用独立的测试姿态配置。保留基础 profiles 表项，不带真实玩家资料。
 
 ```powershell
 python -B -X utf8 tests/roundtrip.py --decoded .local/full-inspection/decoded --fixture .local/fixtures --beta 8 --report .local/result8.json
@@ -50,14 +50,19 @@ python -B -X utf8 tests/roundtrip.py --decoded .local/full-inspection/decoded --
 
 ## 已发布包的升级与撤销
 
-升级测试核对两个签名包的版本、SHA-256 和升级方向。本版用 0.3.5、1.0.0、1.0.1、1.0.2 分别升级到 1.0.3。旧版本已使用相同模型时，更新语音无需重导外观。升级测试从旧版安装开始，依次验证丢失登记后的补登、撤销、原槽升级以及阻止降级。兼容性只覆盖正式发布过的皮肤版本。同一个签名包在单文件版和工坊版中只计一次。
+升级测试核对两个签名包的版本、SHA-256 和升级方向。本版用 0.3.5、1.0.0、1.0.1、1.0.2、1.0.3 分别升级到 1.0.4。新旧版本的模型相同时，更新无需重新导入外观。升级测试从旧版安装开始，依次验证丢失登记后的补登、撤销、原槽升级以及阻止降级。兼容性只覆盖正式发布过的皮肤版本。同一个签名包在单文件版和工坊版中只计一次。
 
 [事务检查](../tests/transaction.py)使用临时文件模拟写入冲突、文件占用和检测后的变化。修复只还原当前安装包的内容，版本号相同而载荷不同的包不能互相修复。
 
 ~~~powershell
 python -B -X utf8 tests/transaction.py .local/full-inspection/decoded .local/transaction.json
 python -B -X utf8 tests/roundtrip.py --decoded .local/full-inspection/decoded --fixture .local/fixtures --beta 11 --prior .local/Gemini-Skin-v1.0.2.gmpack --report .local/upgrade11.json
+python -B -X utf8 tests/roundtrip.py --decoded .local/full-inspection/decoded --fixture .local/fixtures --beta 13 --report .local/clean13.json
 ~~~
+
+## 1.0.4 验证
+
+在 beta13 和启动器 1.3.7 的测试数据上，验证了第 30 格全新安装、五条正式版升级路径、仅补登记、损坏远景修复、语音保护、身高保留、卸载与撤销。与 1.0.3 对比，签名包内五个素材文件逐字节相同。另在 beta8、beta9、beta11 回归安装或升级。目录版通过了三档界面缩放和程序组件校验。
 
 ## 1.0.3 验证
 

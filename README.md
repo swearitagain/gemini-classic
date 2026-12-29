@@ -1,12 +1,12 @@
-# Gemini 经典装 1.0.3
+# Gemini 经典装 1.0.4
 
-**[GitHub 下载完整 ZIP](https://github.com/swearitagain/gemini-classic/releases/download/v1.0.3/Gemini-Skin-Full-v1.0.3.zip)　·　[夸克网盘下载](https://pan.quark.cn/s/07b2b1cc9ae9)**　·　[版本说明与校验文件](https://github.com/swearitagain/gemini-classic/releases/tag/v1.0.3)
+**[GitHub 下载完整 ZIP](https://github.com/swearitagain/gemini-classic/releases/download/v1.0.4/Gemini-Skin-Full-v1.0.4.zip)　·　[夸克网盘下载](https://pan.quark.cn/s/82696c11e147)**　·　[版本说明与校验文件](https://github.com/swearitagain/gemini-classic/releases/tag/v1.0.4)
 
-Windows x64 完整安装包约 97.7 MiB。两处下载内容相同。支持基米 2.8.2 beta8、beta9、beta11 和启动器 1.3.3 至 1.3.7。
+Windows x64 完整安装包约 97.6 MiB。两处下载内容相同。管理器支持基米 2.8.2 beta8、beta9、beta11、beta13 和启动器 1.3.3 至 1.3.7。
 
-**1.0.3** 更新安装管理器，修复跨版本补登记和同一英雄多套底装时的身高识别。外观、十节猫尾、动态表情、星饰与 56 句语音均沿用 1.0.2。仅在持有配套签名包时才需要 ToolOnly。
+**1.0.4 新增基米 2.8.2 beta13 的全新安装和损坏模型修复支持。** 外观、十节猫尾、动态表情、星饰与 56 句语音均沿用 1.0.3。已装 1.0.3 时可原槽升级，校验完好的模型无需重新导入。ToolOnly 仅含管理器，适合已有签名皮肤包的玩家。
 
-[工坊版说明](workshop/README.md) · [程序文件与校验值](workshop/contents-v1.0.3.json) · [构建与测试](docs/build.md)
+[工坊版说明](workshop/README.md) · [程序文件与校验值](workshop/contents-v1.0.4.json) · [构建与测试](docs/build.md)
 
 ## 怎么安装
 
@@ -35,7 +35,7 @@ Windows x64 完整安装包约 97.7 MiB。两处下载内容相同。支持基�
 
 [窗口与操作逻辑](ui/Installer.cs) · [安装和回滚](src/manager.py) · [签名核验](src/Bridge.cs.in) · [导入桥接](src/Import.cs) · [构建及测试步骤](docs/build.md)
 
-本仓库源码和纯安装器不含 Gemini 角色模型、贴图、角色配音、基米整合包文件或签名私钥。程序内置 Python 运行库，相关许可见「更多 → 关于与许可」。1.0.3 在 beta11 的独立测试数据上验证了从 0.3.5、1.0.0、1.0.1、1.0.2 原槽升级、补登和撤销。1.0.2 的语音验证记录仍可查阅。在 ROG Ally 圆桌实测了「向下指」的新语音，详见[定向验证](docs/voice-1.0.2.md)。
+本仓库源码和纯安装器不含 Gemini 角色模型、贴图、角色配音、基米整合包文件或签名私钥。程序内置 Python 运行库，相关许可见「更多 → 关于与许可」。1.0.4 在 beta13 的独立测试数据上验证了从 0.3.5、1.0.0、1.0.1、1.0.2、1.0.3 原槽升级、补登和撤销。1.0.2 的语音验证记录仍可查阅。在 ROG Ally 圆桌实测了「向下指」的新语音，详见[定向验证](docs/voice-1.0.2.md)。
 
 ## 已知情况
 
