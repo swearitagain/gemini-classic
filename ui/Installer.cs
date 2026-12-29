@@ -207,7 +207,7 @@ internal sealed class Installer:Form {
             State(r.status??"检测失败",r.message,invalid?"pack":"check",invalid?"重新选择皮肤包":"重新检测",Style.Error);return;
         }
         string target="基米 "+r.gameVersion+"   ·   "+r.slot;
-        if(r.canRepair) State("需要修复",r.message,"repair","一键修复",Style.Warn);
+        if(r.canRepair && !r.canInstall) State(r.registrationOnly?"姿态登记缺失":"需要修复",r.message,"repair",r.registrationOnly?"补回登记":"一键修复",Style.Warn);
         else if(r.canInstall){
             bool fresh=String.IsNullOrEmpty(r.installedVersion)||r.installedVersion=="未安装"||r.installedVersion=="—";
             bool add= !fresh&&r.installedVersion==r.packageVersion;
@@ -262,7 +262,7 @@ internal sealed class Installer:Form {
         Add(menu,"衣柜调光检查…","light",report!=null && File.Exists(pack));
         if(HeightAvailable())Add(menu,report.heightText+"…","height",true);
         menu.Items.Add(new ToolStripSeparator());
-        Add(menu,"修复","repair",safe&&report.canRepair);
+        Add(menu,report.registrationOnly?"仅补回姿态登记":"修复","repair",safe&&report.canRepair);
         Add(menu,"撤销上次变更","undo",safe&&report.canUndo);
         Add(menu,"卸载 Gemini","uninstall",safe&&report.canUninstall);
         menu.Items.Add(new ToolStripSeparator());
@@ -307,9 +307,11 @@ internal sealed class Installer:Form {
             "\r\n操作前会备份，可用「撤销上次变更」还原。":
             op=="uninstall"?"请先在衣柜切回其他外观和原声。将移除受管的 Gemini 外观和语音。":
             op=="undo"?"按上次备份还原文件。如果此后有其他改动，将暂停还原。":
+            op=="repair"&&report.registrationOnly?"仅补回已安装皮肤的姿态登记。保留模型、姿态文件、语音和当前版本。":
             op=="repair"?"将修复本套文件。若检测到其他自制皮肤丢失姿态登记，也会一并备份并补登。":
             "将安装或更新 Gemini 皮肤，变更前会自动备份。";
-        if(op=="install"||op=="repair") note+="\r\n"+(voice.Checked&&report.voiceAvailable?"同步安装角色语音。":"保留现有语音。");
+        if(op=="install"&&report.registrationOnly) note+="\r\n同时补回其他已装皮肤缺失的姿态登记。";
+        if(op=="install"||op=="repair"&&!report.registrationOnly) note+="\r\n"+(voice.Checked&&report.voiceAvailable?"同步安装角色语音。":"保留现有语音。");
         note+="\r\n\r\n"+report.app+"\r\n"+report.slot+"    皮肤包 v"+report.packageVersion;
         return MessageBox.Show(this,note,ActionName(op)+" · Gemini 皮肤安装器",MessageBoxButtons.OKCancel,MessageBoxIcon.Information,
             MessageBoxDefaultButton.Button2)==DialogResult.OK;

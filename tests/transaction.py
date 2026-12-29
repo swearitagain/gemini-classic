@@ -9,7 +9,7 @@ def load_module(src):
     assert not module.DEVELOPMENT_BUILD and module.ROOT==src
     return module
 
-def test(m, folder, report, initial):
+def test(m, folder, report):
     with tempfile.TemporaryDirectory(prefix='gm-txn-',dir=folder)as td:
         root=Path(td);app=root/'Launcher/App';data=app/'Data';state=root/'empty-local'
         data.mkdir(parents=True)
@@ -58,9 +58,9 @@ def test(m, folder, report, initial):
                 assert p.read_bytes()==b'before-1'and q.read_bytes()==b'before-2'
                 track.append({'test':'active game blocked','passed':True})
             print(json.dumps(track))
-            report.write_text(json.dumps({'tests':track,'legacy':initial,'manager':m.sha256_file(m.ROOT/'manager.py')},indent=2)+'\n','utf8')
-            if not initial:assert all(z['passed'] for z in track)
+            report.write_text(json.dumps({'tests':track,'manager':m.sha256_file(m.ROOT/'manager.py')},indent=2)+'\n','utf8')
+            assert all(z['passed'] for z in track)
 if __name__=='__main__':
     ap=argparse.ArgumentParser()
-    ap.add_argument('src',type=Path);ap.add_argument('report',type=Path);ap.add_argument('--legacy',action='store_true')
-    args=ap.parse_args();test(load_module(args.src.resolve()),None,args.report,args.legacy)
+    ap.add_argument('src',type=Path);ap.add_argument('report',type=Path)
+    args=ap.parse_args();test(load_module(args.src.resolve()),None,args.report)

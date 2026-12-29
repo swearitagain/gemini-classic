@@ -10,7 +10,16 @@ def run(args):
     sys.path.insert(0,str(src))
     import manager as m
     assert m.ROOT==src and not m.DEVELOPMENT_BUILD
+    current, current_sha = m.inspect_pack(m.DEFAULT_PACK)
+    if not m.published_pack(current["version"], current_sha):
+        raise ValueError("Use a published signed skin package")
+    if args.prior:
+        previous, prior_sha = m.inspect_pack(args.prior)
+        if not (m.published_pack(previous["version"], prior_sha)
+                and m.parse_semver(previous["version"]) < m.parse_semver(current["version"])):
+            raise ValueError("Use a published older skin package")
     record=[]
+    baseline = dict(target=current["version"], targetPack=current_sha)
     def passed(msg):
         print(msg,flush=True)
         record.append(msg)
@@ -87,43 +96,63 @@ def run(args):
             c=scan()
             expect(not c['canInstall'] and c['hasConflict'],c)
             passed('same-name conflict')
-            selected=9 if args.beta==9 else 0
+            selected=29 if args.beta==11 else 9 if args.beta==9 else 0
             us.write_bytes(m.encode_user_skins(rows[:selected]))
             prev=args.prior or pack
             selection=data/m.HEIGHT_REL
             selection.parent.mkdir(parents=True, exist_ok=True)
             assert not selection.exists()
-            check_height=not args.same_version and (m.inspect_pack(pack)[0]['skin'].get('optionalHeightPercent')==99)
+            check_height=(m.inspect_pack(pack)[0]['skin'].get('optionalHeightPercent')==99)
             def wardrobe(c,mode):
                 plan=m.height_plan(c)
                 assert plan['mode']==mode,(plan,c['status'],c.get('runtimeMode'))
                 return plan
-            c=scan(prev,voice=args.beta==9 or bool(args.prior))
+            c=scan(prev,voice=args.beta in (9,11) or bool(args.prior))
             expect(c['canInstall'] and c['freeSlot']==selected,c)
             mutate(c,'install')
             if check_height and not args.prior:
                 assert not selection.exists()
                 passed('new install never changes the selected outfit or hero height')
-            c=scan(prev,voice=args.beta==9 or bool(args.prior))
+            c=scan(prev,voice=args.beta in (9,11) or bool(args.prior))
             expect(c['slot']==selected and c['status']=='已安装' and not c['canInstall'],c)
             passed('native install + repeat check at slot '+str(selected+1))
-            if args.same_version:
-                original=c['receipt']
-                c=scan()
-                with zipfile.ZipFile(prev) as a, zipfile.ZipFile(pack) as b:
-                    before_manifest=json.loads(a.read('manifest.json'))
-                    current_manifest=json.loads(b.read('manifest.json'))
-                model_changed=before_manifest['skin']['zipSha256']!=current_manifest['skin']['zipSha256']
-                pose_changed=before_manifest['pose']['templateSha256']!=current_manifest['pose']['templateSha256']
-                assert model_changed or pose_changed
-                expect(c['canRepair'] and c['needsSkinStage']==model_changed and c['slot']==selected,c)
-                mutate(c,'repair')
-                c=scan()
-                expect(c['status']=='已安装' and c['receipt']['packSha256']==m.sha256_file(pack) and c['slot']==selected,c)
-                if not model_changed:
-                    assert original['skinFiles']==c['receipt']['skinFiles'] and original['poseFile']!=c['receipt']['poseFile']
-                passed('same version refresh after changed signed '+('model' if model_changed else 'pose only'))
-            elif args.prior:
+            if args.prior:
+                # A newer pack may be present when a game update wipes the old registry.
+                tracked = state / "receipt.json"
+                def fingerprints():
+                    return {x.relative_to(data): m.sha256_file(x) for x in data.rglob("*") if x.is_file()}
+                old_receipt = tracked.read_bytes()
+                correct = fingerprints()
+                cfg.write_bytes(base)
+                wiped = fingerprints()
+                # A mismatched receipt must not enable repair or upgrade, even after a registry reset.
+                original = json.loads(old_receipt)
+                for invalid in (dict(original, version="unpublished"), dict(original, packSha256="0" * 64)):
+                    tracked.write_text(json.dumps(invalid), "utf8")
+                    for candidate in (pack, prev):
+                        c = scan(candidate)
+                        expect(c["fatalBlock"] and not c["canInstall"] and not c["canRepair"] and not c["canUninstall"], c)
+                tracked.write_bytes(old_receipt)
+                assert fingerprints() == wiped
+                passed("reject unpublished and mismatched receipts before writing")
+                c = scan()
+                expect(c["canRepair"] and c["registrationOnly"] and c["canInstall"], c)
+                baseline.update(source=previous["version"], sourcePack=prior_sha, requiresImport=c["needsSkinStage"])
+                mutate(c, "repair")
+                assert tracked.read_bytes() == old_receipt and fingerprints() == correct
+                c = scan()
+                expect(not c["canRepair"] and c["canInstall"], c)
+                mutate(c, "undo")
+                assert tracked.read_bytes() == old_receipt and fingerprints() == wiped
+                release.write_text(json.dumps({"releaseId": "future-test-version"}), "utf8")
+                c = scan()
+                # A voice-only official update needs no native import. A model change does.
+                expect(c["runtimeMode"] == "compat" and c["canRepair"] and c["registrationOnly"], c)
+                expect(c["canInstall"] == (not c["needsSkinStage"]), c)
+                mutate(c, "repair")
+                release.write_bytes(original_release)
+                assert tracked.read_bytes() == old_receipt and fingerprints() == correct
+                passed("cross-version repair and undo change only the missing registry")
                 if check_height:
                     original=('slot_layout 2\r\nshare_all 1\r\n10 -1 '+str(selected+7900)+' -1 -1 -1 -1 -1 -1 27175 -1 -1 50 0 0 0 0 0 0 0 0 100 0 0 100 100 100 -1 0\r\n').encode()
                     selection.write_bytes(original)
@@ -148,10 +177,10 @@ def run(args):
                 assert selection.read_bytes()==m.outfit_height(before_height,7900+selected,'fixed')
                 assert m.do_undo(app,state)['ok'] and selection.read_bytes()==before_height
                 passed('explicit 99 percent height then undo byte for byte')
-                c=scan(voice=args.beta==9 or bool(args.prior))
+                c=scan(voice=args.beta in (9,11) or bool(args.prior))
                 plan=wardrobe(c,'fixed')
                 assert m.change_height(c,'fixed',plan['key'])['ok']
-                c=scan(voice=args.beta==9 or bool(args.prior))
+                c=scan(voice=args.beta in (9,11) or bool(args.prior))
                 plan=wardrobe(c,'follow')
                 assert m.change_height(c,'follow',plan['key'])['ok']
                 assert selection.read_bytes()==before_height
@@ -193,7 +222,7 @@ def run(args):
             c=scan()
             expect(c['status']=='已安装' and cfg.read_bytes()==before,c)
             passed('restore pose registration')
-            if args.beta==9:
+            if args.beta in (9,11):
                 fn=next(k for k in c['receipt']['skinFiles']if '_l.'in k)
                 part=us.parent/'content/parts'/fn
                 orig=m.sha256_file(part)
@@ -242,7 +271,7 @@ def run(args):
             c=scan(bad)
             expect(not c['canInstall']and not c['canRepair']and c['status']=='更新包无效',c)
             passed('bad signature rejected')
-    args.report.write_text(json.dumps(dict(beta=args.beta,passed=record,live=False),indent=2)+'\n','utf8')
+    args.report.write_text(json.dumps(dict(beta=args.beta, **baseline, passed=record, live=False),indent=2)+'\n','utf8')
 
 
 if __name__=='__main__':
@@ -250,8 +279,7 @@ if __name__=='__main__':
     ap.add_argument('--fixture',type=Path,required=True)
     ap.add_argument('--decoded',type=Path,required=True)
     ap.add_argument('--prior',type=Path)
-    ap.add_argument('--same-version',action='store_true',help='Use a different signed prior build at the same version')
     ap.add_argument('--report',type=Path,required=True)
-    ap.add_argument('--beta',type=int,choices=(8,9),required=True)
+    ap.add_argument('--beta',type=int,choices=(8,9,11),required=True)
     if not __debug__:raise ValueError('Assertions required')
     run(ap.parse_args())

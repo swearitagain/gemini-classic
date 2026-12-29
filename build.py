@@ -12,7 +12,7 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 SRC = HERE / "src"
-VERSION = "1.0.2"
+VERSION = "1.0.3"
 RUNTIME = ("LICENSE.txt python.exe python3.dll python314.dll python314.zip python314._pth "
            "select.pyd unicodedata.pyd libcrypto-3-x64.dll libffi-8.dll vcruntime140.dll "
            "vcruntime140_1.dll zlib1.dll _bz2.pyd _ctypes.pyd _decimal.pyd _hashlib.pyd "
@@ -34,12 +34,17 @@ def run(args, cwd):
                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
-def build(opt, work):
+def compiler(work):
     csc = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
     def compile(dst, sources, switches=()):
         run([csc, "/nologo", "/optimize+", "/platform:x64", "/codepage:65001", "/utf8output",
              "/out:"+str(work / dst), *switches, *sources], work)
 
+    return compile
+
+
+def build(opt, work):
+    compile = compiler(work)
     xml = ElementTree.parse(SRC / "publisher.xml").getroot()
     if (xml.tag != "RSAKeyValue" or [i.tag for i in xml] != ["Modulus", "Exponent"]
             or xml.attrib or any(i.attrib or len(i) for i in xml)):
@@ -49,8 +54,8 @@ def build(opt, work):
     (work/"Bridge.cs").write_text(bridge, encoding="utf8")
     compile("Bridge.exe", ["Bridge.cs"])
     versions = json.loads((SRC/"versions.json").read_text(encoding="utf8"))
-    for n in (8, 9):
-        app = opt.references / f"beta{n}/Launcher/App"
+    for n in (8, 9, 11):
+        app = opt.beta11_app if n == 11 and opt.beta11_app else opt.references / f"beta{n}/Launcher/App"
         expected = versions[f"2.8.2-preview-{n}"]
         for key in ("NightreignModLauncher.Core.dll", "NightreignModLauncher.Infrastructure.dll", "coreclr.dll"):
             if sha(app/key) != expected[key]:
@@ -58,12 +63,18 @@ def build(opt, work):
         names = ["/r:"+str(app/(lib+".dll")) for lib in REFS]
         compile(f"Import{n}.dll", [SRC/"Import.cs"], ["/noconfig", "/nostdlib", "/target:exe", *names])
 
+    package(opt, work)
+
+
+def package(opt, work):
+    """Assemble the checked bridge, importer modules and current manager into the Windows UI."""
+    compile = compiler(work)
     code = (SRC/"manager.py").read_text(encoding="utf8")
     if code.count("DEVELOPMENT_BUILD = True") != 1:
         raise ValueError("Unexpected build marker")
     (work/"manager.py").write_text(code.replace("DEVELOPMENT_BUILD = True", "DEVELOPMENT_BUILD = False"),
                                    encoding="utf8", newline="\n")
-    files = {name:work/name for name in ("Bridge.exe", "Import8.dll", "Import9.dll", "manager.py")}
+    files = {name:work/name for name in ("Bridge.exe", "Import8.dll", "Import9.dll", "Import11.dll", "manager.py")}
     files.update({"runtime/"+name:opt.runtime/name for name in RUNTIME})
     for name, src in files.items():
         if not src.is_file() or src.is_symlink():
@@ -116,13 +127,14 @@ def build(opt, work):
              "/win32icon:app.ico", *refs, *["/resource:"+str(file)+","+key for key,file in resources.items()]])
     if opt.workshop:
         files["Gemini皮肤管理器.exe"] = work/"Gemini.exe"
-        output = opt.output / f"Gemini皮肤_安装管理器_v{VERSION}.zip"
+        output = opt.output / ("Gemini皮肤_安装管理器.zip" if opt.local else f"Gemini皮肤_安装管理器_v{VERSION}.zip")
         with zipfile.ZipFile(work/output.name, "x", compression=zipfile.ZIP_DEFLATED, compresslevel=5) as z:
             for name, src in files.items():
                 z.write(src, "Gemini皮肤/"+name, compress_type=zipfile.ZIP_STORED if src==opt.pack else None)
         os.replace(work/output.name, output)
     else:
-        output = opt.output / ("Gemini-" + ("Full" if opt.pack else "Installer") + "-v"+VERSION+".exe")
+        suffix = "" if opt.local else "-v" + VERSION
+        output = opt.output / ("Gemini-" + ("Full" if opt.pack else "Installer") + suffix + ".exe")
         os.replace(work/"Gemini.exe", output)
     print(output.name, output.stat().st_size, sha(output))
 
@@ -131,9 +143,11 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--runtime", type=Path, required=True)
     ap.add_argument("--references", type=Path, required=True)
+    ap.add_argument("--beta11-app", type=Path, help="Read the 1.3.5 reference assemblies directly from Launcher/App")
     ap.add_argument("--pack", type=Path)
     ap.add_argument("--workshop", action="store_true", help="Build an unpacked manager and skin in one ZIP")
     ap.add_argument("--notice", type=Path)
+    ap.add_argument("--local", action="store_true", help="Give the local build an unversioned filename")
     ap.add_argument("--output", type=Path, default=HERE/"dist")
     args=ap.parse_args()
     for name, value in vars(args).items():

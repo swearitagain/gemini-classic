@@ -28,7 +28,7 @@ class Inspect {
         Directory.CreateDirectory(dest);
         var app=Assembly.LoadFrom(file);
         var identity=app.GetName().Version;
-        if(identity.ToString()!="1.0.2.0")throw new Exception("Unexpected assembly version "+identity);
+        if(identity.ToString()!="1.0.3.0")throw new Exception("Unexpected assembly version "+identity);
         var type=app.GetType("RuntimeFiles",true);var ui=app.GetType("Installer",true);
         var report=app.GetType("Report",true);var core=app.GetType("Core",true);
         var json=new JavaScriptSerializer();
@@ -55,25 +55,26 @@ class Inspect {
                 string to=Path.Combine(dest,"decoded",f.Substring(root.Length+1));
                 Directory.CreateDirectory(Path.GetDirectoryName(to));File.Copy(f,to,false);
             }
-            foreach(string name in new[]{"ready","update","blocked","missing","installed","repair","conflict"}){
+            foreach(string name in new[]{"ready","update","blocked","missing","installed","repair","register","upgradeAndRegister","conflict"}){
                 var r=Construct(report);
                 Action<string,object> set=(k,v)=>report.GetProperty(k).SetValue(r,v,null);
-                set("ok",name!="conflict");set("canInstall",name=="ready"||name=="update"||name=="blocked");
-                set("canUninstall",name=="repair"||name=="installed");set("canRepair",name=="repair");
-                set("writeBlocked",name=="blocked");set("packageVersion",identity.ToString(3));set("gameVersion","2.8.2 beta9");
+                set("ok",name!="conflict");set("canInstall",name=="ready"||name=="update"||name=="blocked"||name=="upgradeAndRegister");
+                set("canUninstall",name=="repair"||name=="installed");set("canRepair",name=="repair"||name=="register"||name=="upgradeAndRegister");
+                set("registrationOnly",name=="register"||name=="upgradeAndRegister");
+                set("writeBlocked",name=="blocked");set("packageVersion",identity.ToString(3));set("gameVersion","2.8.2 beta11");
                 set("slot",name=="ready"?"可用第 1 格 · 7900":"第 10 格 · 7909");
-                set("installedVersion",name=="ready"?"未安装":name=="update"?"1.0.1":identity.ToString(3));
+                set("installedVersion",name=="ready"?"未安装":name=="update"||name=="upgradeAndRegister"?"1.0.1":identity.ToString(3));
                 set("status",name=="installed"?"已安装":name=="conflict"?"存在冲突":name=="repair"?"需修复":"未安装");
                 set("voiceAvailable",true);
                 set("heightMode",name=="installed"?"fixed":"keep");
                 set("heightText",name=="installed"?"跟随英雄的 Gemini 搭配改为 99%":"保留现有搭配");
                 set("heightKey",name=="installed"?new string('c',64):"");
-                set("message",name=="conflict"?"同名皮肤来自其他来源，请核对后重试。":"检测到基米更新重置了姿态登记表，点击「修复」恢复本套姿态。");
+                set("message",name=="register"?"仅补回已有的姿态登记，保留原外观、语音和版本。":name=="conflict"?"同名皮肤来自其他来源，请核对后重试。":"检测到基米更新重置了姿态登记表，点击「修复」恢复本套姿态。");
                 using(var window=(Form)Construct(ui,name=="missing"?"":@"D:\Games\HajimiMod",pack,pack)){
                     window.Icon=Icon.ExtractAssociatedIcon(file);
                     if(name!="missing")ui.GetMethod("Present",Instance).Invoke(window,new[]{r});
                     string actual=(string)ui.GetField("verb",Instance).GetValue(window);
-                    string expected=!(full||workshop)?"pack":name=="missing"?"browse":name=="ready"||name=="update"?"install":name=="repair"?"repair":"check";
+                    string expected=!(full||workshop)?"pack":name=="missing"?"browse":name=="ready"||name=="update"||name=="upgradeAndRegister"?"install":name=="repair"||name=="register"?"repair":"check";
                     if(actual!=expected)throw new Exception("Unexpected action "+actual);
                     if((full||workshop) && name=="installed"){
                         if(ui.GetField("heightChoice",Instance)!=null)throw new Exception("Unexpected install-time switch");

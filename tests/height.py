@@ -27,6 +27,22 @@ class Height(unittest.TestCase):
         self.assertEqual(m.outfit_height(raw,7900,'fixed'),raw[:-len(row())-1]+row(height=3099)+b'\n')
         self.assertEqual(m.height_offer(raw,7900)['mode'],'fixed')
 
+    def test_beta11_multiple_bases_and_shared_mode(self):
+        first = row(1,7909).replace(b"1 -1 ", b"1 50130 ",1)
+        second = row(1,7900).replace(b"1 -1 ", b"1 50150 ",1)
+        original = b"\r\n".join([b"share_all 1", first, second, row(10,7909)])
+        target = original[:-len(row(10,7909))] + row(10,7909,3099)
+        self.assertEqual(m.height_offer(original,7909)["mode"],"fixed")
+        self.assertEqual(m.outfit_height(original,7909,"fixed"),target)
+        self.assertEqual(m.outfit_height(target,7909,"follow"),original)
+        separate = original.replace(b"share_all 1", b"share_all 0")
+        self.assertEqual(m.outfit_height(separate,7909,"fixed"),
+                         separate.replace(first, first.replace(b"-1 -1 27175", b"3099 -1 27175")))
+        for invalid in (original+b"\n"+first, original+b"\n"+row(10).replace(b"10 -1 ",b"10 123 ")):
+            self.assertEqual(m.height_offer(invalid,7909)["mode"],"keep")
+            with self.assertRaises(m.ManagerError):
+                m.outfit_height(invalid,7909,"fixed")
+
     def test_manual_values_unchanged_for_default_action(self):
         for model in (7900,7909,7910,7929):
             for value in (-1,-2,3080,3099,3120):

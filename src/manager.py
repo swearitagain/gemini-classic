@@ -32,14 +32,87 @@ PACK_SCHEMA = "GeminiSkin.Pack.v1"
 DEFAULT_PACK = ROOT / f"{PRODUCT}.gmpack"
 BRIDGE_EXE = ROOT / "Bridge.exe"
 
+# Published skin payloads only. Installer revisions and launcher versions are independent.
+# Identity is the signed .ccpack/.gmpack itself, not an outer ZIP or an EXE.
+PUBLISHED_PACKS = {
+    "0.3.5": "57926037c6e0fa35636996af4ec7e5cf3137a25979b98a79170b371bcbd4f42c",
+    "1.0.0": "9bfa82afb6cac9c3c8803b6cdbe6bfe69b7f72b5f590d26f03bfd78c72f9c8a1",
+    "1.0.1": "f37ec6d77f5aa8e46e928cb1a2762560afc83be2ecf53cd4f5452dd68008014d",
+    "1.0.2": "c9add0a22f057a28eeae279f534e101b4e81cf5fa453641c002207ffbd386102",
+    "1.0.3": "3d9f55ebcefec2ae506e27ecf28146a0ce0f3628e613019381bd5434e4590bc3",
+}
+
+
+def published_pack(version: str, digest: str) -> bool:
+    if not isinstance(version, str) or version not in PUBLISHED_PACKS or not isinstance(digest, str):
+        return False
+    return digest.lower() == PUBLISHED_PACKS[version]
+
+
+def migration_problem(receipt, version, digest):
+    """A repair can use the installed package; only published packages can be upgrade baselines."""
+    if not receipt:
+        return ""
+    old = str(receipt.get("version", ""))
+    previous = receipt.get("packSha256")
+    if old == version:
+        if previous and previous == digest:
+            return ""
+        return "同一版本的安装包与原安装记录不一致。请使用原包核验，已保留现有文件。"
+    if not published_pack(old, previous) or not published_pack(version, digest):
+        return "仅支持已发布皮肤版本之间的升级。请使用原安装包管理现有内容。"
+    return ""
+
+
 IMPORT_DLL_BY_RELEASE = {
     "2.8.2-preview-8": "Import8.dll",
     "2.8.2-preview-9": "Import9.dll",
+    "2.8.2-preview-11": "Import11.dll",
 }
 DISPLAY_VERSION_BY_RELEASE = {
     "2.8.2-preview-8": "2.8.2 beta8",
     "2.8.2-preview-9": "2.8.2 beta9",
+    "2.8.2-preview-11": "2.8.2 beta11",
 }
+
+# Older signed packages predate this launcher. Extend only their independently
+# versioned tables. A package's explicit entry always takes precedence.
+BETA11_RUNTIME = {
+    "Data/Runtime/Native/WardrobePanel/WardrobePanel.dll": "77853fe709f0765195eb2cae0042da1dcaedc5423bd6598469cf6f9d384e3a29",
+    "Data/Runtime/Native/SponsorPose/NR-PoseRetarget.dll": "becfd97c7cfde76a78905630836aab6d1feddc9b5adcadf3123e933199f2e175",
+}
+LAUNCHER_135 = {
+    "NightreignModLauncher.Core.dll": "e61d385056abe876e584420a1b56c64b6d27f3693ad26c5346059590565a9907",
+    "NightreignModLauncher.Infrastructure.dll": "77700d1200297efbc2d4cead5ff74a849378764df0e1efb03fdc07795e071258",
+    "coreclr.dll": "bbbcaedb369617695280caaa60cda1aba4fa3c5b557532a89d9f4a9174a5b692",
+}
+
+# Same SkinService contract, compiled against the earlier assembly.
+LAUNCHER_136 = {
+    **LAUNCHER_135,
+    "NightreignModLauncher.Infrastructure.dll": "8bb0ef3121c8191e3f23b42d3c3bba06f0a57bda1fac8e26fadd42db842a0f23",
+}
+LAUNCHER_137 = {
+    "NightreignModLauncher.Core.dll": "790dd387b11869b354cf693529fe0899e76db7bc369c3f4da2a5dfe6d4e396b1",
+    "NightreignModLauncher.Infrastructure.dll": "a22a14717dcdfb567fd0525bc5bb14e31748d6aea2d07f9aed6f3a28a9546126",
+    "coreclr.dll": "bbbcaedb369617695280caaa60cda1aba4fa3c5b557532a89d9f4a9174a5b692",
+}
+
+
+def import_support(manifest):
+    runtimes = manifest.get("supportedRuntimes")
+    launchers = manifest.get("supportedLaunchers")
+    if not runtimes or not launchers:
+        return runtimes, launchers
+    runtimes, launchers = dict(runtimes), dict(launchers)
+    if "2.8.2-preview-9" in runtimes and "1.3.4" in launchers:
+        runtimes.setdefault("2.8.2-preview-11", BETA11_RUNTIME)
+        launchers.setdefault("1.3.5", {"importDll": "Import11.dll", "files": LAUNCHER_135})
+        launchers.setdefault("1.3.6", {"importDll": "Import11.dll", "files": LAUNCHER_136})
+        launchers.setdefault("1.3.7", {"importDll": "Import11.dll", "files": LAUNCHER_137})
+    return runtimes, launchers
+
+
 ACTION_LABEL = {
     "height": "调整身高",
     "install": "安装 / 更新",
@@ -544,7 +617,7 @@ def inspect_undo_state(app: Path, state_dir: Path) -> tuple[bool, str, Path | No
     return True, f"可撤销上次「{act}」（{ts}）", bdir, meta
 
 
-# WardrobePanel beta8 and beta9 use 3000 + percent in column 8.
+# WardrobePanel uses 3000 + percent in column 8. A hero can have several base outfits.
 # Only whole-outfit selections are eligible. A piece mixed into another set is not an outfit.
 HEIGHT_REL = "Runtime/Native/WardrobePanel/WardrobePanel/selections.txt"
 UNDERTAKER_HEIGHT = 3099
@@ -574,17 +647,19 @@ def _wardrobe_rows(raw: bytes | None):
             if len(fields) != OUTFIT_COLUMNS or any(not re.fullmatch(rb"-?[0-9]{1,10}", f) for f in fields):
                 raise ValueError("unrecognized outfit layout")
             values = list(map(int, fields))
-            hero = values[0]
-            if hero not in range(11) or hero in rows:
-                raise ValueError("ambiguous hero")
-            rows[hero] = (i, values)
+            hero, base = values[:2]
+            # Shared mode has exactly one virtual hero, independent of per-hero base outfits.
+            selection = (hero, base if hero != 10 else None)
+            if hero not in range(11) or selection in rows:
+                raise ValueError("ambiguous outfit")
+            rows[selection] = (i, values)
     if not flags and not rows and buf.strip():
         raise ValueError("missing wardrobe headers")
     return bom, lines, flags, rows
 
 
 def _wearers(rows, shared, model):
-    return [(i, v) for hero, (i, v) in rows.items() if (hero == 10) == shared and v[2] == model]
+    return [(i, v) for (hero, _), (i, v) in rows.items() if (hero == 10) == shared and v[2] == model]
 
 
 def height_offer(raw: bytes | None, model: int) -> dict:
@@ -1281,22 +1356,21 @@ def analyze(
         return ctx
 
     # 3. Verify game runtime version & Launcher/Runtime DLL hashes independently
-    # (Hajimi Launcher e.g. 1.3.4 can auto-update independently of modpack content beta8/beta9)
+    # (Hajimi Launcher can auto-update independently of the modpack)
     rel_file = data_dir / "Runtime" / "release-version.json"
     rel_info = json.loads(rel_file.read_bytes().decode("utf-8-sig"))
     release_id = str(rel_info.get("releaseId", ""))
     ctx["releaseId"] = release_id
     ctx["gameVersion"] = DISPLAY_VERSION_BY_RELEASE.get(release_id, release_id or "未知版本")
 
-    supported_runtimes = manifest.get("supportedRuntimes")
-    supported_launchers = manifest.get("supportedLaunchers")
+    supported_runtimes, supported_launchers = import_support(manifest)
     version_errors = []
     matched_launcher = None
     matched_import_dll = None
 
     if supported_runtimes and supported_launchers:
         if release_id not in supported_runtimes:
-            version_errors.append(f"当前基米整合包版本 {release_id or '未知'} 不在支持列表（仅适配 beta8 / beta9）")
+            version_errors.append(f"当前基米整合包版本 {release_id or '未知'} 不在支持列表（已适配 beta8 / beta9 / beta11）")
         else:
             for rel_dll, expected_hash in supported_runtimes[release_id].items():
                 fp = app / rel_dll
@@ -1307,7 +1381,7 @@ def analyze(
                     if sha256_file(fp) != expected_hash:
                         version_errors.append(f"整合包运行库校验不符：{Path(rel_dll).name}")
 
-        # Match launcher assemblies against any verified launcher release (1.3.3 -> Import8, 1.3.4 -> Import9)
+        # Match launcher assemblies against any verified launcher release (1.3.3 -> Import8, 1.3.4 -> Import9, 1.3.5 -> Import11)
         launcher_missing = []
         launcher_hashes: dict[str, str] = {}
         for dll_name in ("NightreignModLauncher.Core.dll", "NightreignModLauncher.Infrastructure.dll", "coreclr.dll"):
@@ -1326,15 +1400,18 @@ def analyze(
                     matched_import_dll = lmeta.get("importDll")
                     break
             if matched_launcher is None:
-                version_errors.append("启动器程序集版本不在支持列表（仅适配启动器 1.3.3 / 1.3.4）")
+                version_errors.append("启动器程序集版本不在支持列表（已适配启动器 1.3.3 / 1.3.4 / 1.3.5 / 1.3.6 / 1.3.7）")
             else:
+                if matched_import_dll not in IMPORT_DLL_BY_RELEASE.values():
+                    raise ManagerError("离线包指定了未知导入模块。")
                 import_dll = ROOT / matched_import_dll
+                assert_no_reparse(import_dll)
                 if not import_dll.is_file():
                     version_errors.append(f"管理器缺少对应导入模块：{import_dll.name}")
     else:
         supported = manifest.get("supportedVersions", {})
         if release_id not in supported or release_id not in IMPORT_DLL_BY_RELEASE:
-            version_errors.append(f"当前基米版本 {release_id or '未知'} 不在支持列表（仅适配 beta8 / beta9）")
+            version_errors.append(f"当前基米版本 {release_id or '未知'} 不在支持列表（已适配 beta8 / beta9 / beta11）")
         else:
             for rel_dll, expected_hash in supported[release_id].items():
                 fp = app / rel_dll
@@ -1483,12 +1560,6 @@ def analyze(
     pose_ours_on_disk = is_legacy_pose_ours(
         pose_json_path, pose_meta["targetBoneNamesSha256"], pose_meta["internalName"]
     )
-    pose_disk_skin_ids: set[int] = set()
-    if pose_ours_on_disk:
-        try:
-            pose_disk_skin_ids = set(json.loads(pose_json_path.read_bytes().decode("utf-8-sig")).get("skinIds", []))
-        except Exception:
-            pose_disk_skin_ids = set()
 
     # Classify rows in user-skins.json into our rows vs name conflicts
     known_names = {skin_meta["name"].casefold(), *(n.casefold() for n in skin_meta.get("legacyNames", []))}
@@ -1497,14 +1568,7 @@ def analyze(
     for r in rows:
         is_print = r.get("print") == skin_meta["print"]
         is_receipt_slot = bool(receipt and r["slot"] == receipt.get("slot") and r.get("source") == skin_meta["sourceModel"])
-        is_legacy_8pack = (
-            str(r.get("name", "")).casefold() in known_names
-            and r.get("source") == skin_meta["sourceModel"]
-            and r.get("hero") == -1
-            and pose_ours_on_disk
-            and set(slot_skin_ids(r["slot"])) <= pose_disk_skin_ids
-        )
-        if is_print or is_receipt_slot or is_legacy_8pack:
+        if is_print or is_receipt_slot:
             our_matches.append(r)
         elif str(r.get("name", "")).casefold() in known_names:
             stranger_conflicts.append(r)
@@ -1565,6 +1629,13 @@ def analyze(
         ctx["status"] = "存在冲突"
         ctx["message"] = "检测到同名或编号冲突，未执行任何修改。请查看检测结果排查。"
         ctx["ok"] = True
+        return ctx
+
+    problem = migration_problem(receipt, manifest["version"], pack_sha)
+    if problem:
+        ctx.update(status="不兼容", message=problem, installedVersion=str(receipt.get("version", "")),
+                   canInstall=False, canRepair=False, canUninstall=False, fatalBlock=True)
+        ctx["items"].append({"name": "安装包与收据", "state": "不兼容", "detail": problem})
         return ctx
 
     # Check pose config for conflicts against target slot (active_slot or free_slot)
@@ -1842,11 +1913,13 @@ def analyze(
         and not row_meta_issues
         and face_state == "ok"
     )
-    is_legacy = (
-        receipt is None
-        and our_row is not None
-        and (name_is_legacy or bool(lod_same_as_hq) or face_state == "missing" or not all_skin_exact)
-    )
+    if receipt is None and our_row is not None and not all_skin_exact:
+        problem = "无法确认已装外观的正式发布版本，已保留原槽位和现有文件。"
+        ctx.update(status="不兼容", message=problem, installedVersion="未知",
+                   canInstall=False, canRepair=False, canUninstall=False, fatalBlock=True)
+        ctx["items"].append({"name": "安装包与收据", "state": "不兼容", "detail": problem})
+        return ctx
+
     is_managed = receipt is not None or (all_skin_exact and pose_exact_match)
     ctx["isManaged"] = is_managed
 
@@ -1866,16 +1939,14 @@ def analyze(
 
     is_upgrade = False
     is_downgrade = False
-    if is_legacy:
-        is_upgrade = True
-    elif inst_ver_tuple is not None and pack_ver_tuple is not None:
+    if inst_ver_tuple is not None and pack_ver_tuple is not None:
         if inst_ver_tuple < pack_ver_tuple:
             is_upgrade = True
         elif inst_ver_tuple > pack_ver_tuple:
             is_downgrade = True
 
     # For receipt-tracked same-version installs, distinguish clean vs corrupted
-    # For upgrade (legacy or older version), differences are "待更新" instead of "损坏"
+    # With a confirmed earlier release, differences describe an available update.
     # Build HQ row
     if not hq_missing and not hq_mismatch and not mat_problems and not row_meta_issues:
         hq_row_state = "正常"
@@ -2025,12 +2096,9 @@ def analyze(
     elif is_upgrade:
         if ctx["needsSkinStage"] and ctx["runtimeMode"] != "full":
             ctx["canInstall"] = False
-            ctx["canRepair"] = bool(ctx["needsPoseWrite"] or unregistered_peers)
-            ctx["status"] = "需修复" if ctx["canRepair"] else "版本不支持"
-            ctx["message"] = (
-                f"当前基米 {ctx['gameVersion']} 处于兼容模式，暂不支持重导入模型；"
-                + ("但可先点击「修复」恢复丢失的姿态登记。" if ctx["canRepair"] else "请等待新版管理器适配后再升级外观。")
-            )
+            ctx["canRepair"] = False
+            ctx["status"] = "版本不支持"
+            ctx["message"] = f"当前基米 {ctx['gameVersion']} 处于兼容模式，无法重新导入模型。"
         elif ctx["needsSkinStage"] and game_dir is None:
             ctx["canInstall"] = False
             ctx["canRepair"] = False
@@ -2040,15 +2108,9 @@ def analyze(
             ctx["canInstall"] = True
             ctx["canRepair"] = False
             ctx["status"] = "待更新"
-            if is_legacy:
-                ctx["message"] = (
-                    f"检测到旧版 {PRODUCT}（第 {slot + 1} 格 · {model}）。点击「更新 / 补装」将沿用原槽位升级为"
-                    f"「{PRODUCT}」v{manifest['version']}，并保留所有其他皮肤与备份。"
-                )
-            else:
-                ctx["message"] = (
-                    f"发现可用离线更新（v{inst_ver} → v{manifest['version']}），将沿用第 {slot + 1} 格原地升级并保留备份。"
-                )
+            ctx["message"] = (
+                f"发现可用离线更新（v{inst_ver} → v{manifest['version']}），将沿用第 {slot + 1} 格原地升级并保留备份。"
+            )
     else:
         # Same version
         any_corrupt = ctx["skinCorrupt"] or ctx["poseCorrupt"] or voice_corrupt or bool(unregistered_peers)
@@ -2096,7 +2158,95 @@ def analyze(
                 "当前为离线管理模式，如需新版请选择 .gmpack 离线更新包。"
             )
 
+    if is_upgrade:
+        candidates = find_unregistered_custom_poses(pose_dir, pose_cfg, rows, None, "")
+        plan_registration_repair(ctx, rows, candidates, {slot: (pose_meta["file"], receipt)})
     return ctx
+
+
+def plan_registration_repair(ctx, rows, candidates, owned):
+    """An update pack must never supply a different version's pose or receipt."""
+    root = ctx["app"] / "Data"
+    user = root / "Skins/_user"
+    pose = root / "Runtime/Native/SponsorPose/pose-retarget"
+    rows_by_slot = {row["slot"]: row for row in rows}
+    checks = {}
+    for path in (user / "user-skins.json", pose / "config.toml", ctx["stateDir"] / "receipt.json"):
+        assert_no_reparse(path)
+        checks[path] = sha256_file(path) if path.is_file() else None
+    ready = []
+    for entry in candidates:
+        slot = entry["slot"]
+        row = rows_by_slot[slot]
+        extra = {}
+        if slot in owned:
+            filename, old = owned[slot]
+            if (not old or old.get("slot") != slot or old.get("model") != 7900 + slot
+                    or entry["file"] != filename or old.get("poseFile", {}).get(filename) != entry["sha256"]
+                    or not old.get("skinPrint") or old["skinPrint"] != row.get("print")):
+                continue
+            recorded = old.get("skinFiles") or {}
+            if not recorded or recorded != {r["name"]: r["sha256"] for r in row["files"]}:
+                continue
+            for name, expected in recorded.items():
+                if not re.fullmatch(r"(hd|bd|am|lg)_m_" + str(7900 + slot) + r"(_l)?\.partsbnd\.dcx", name):
+                    break
+                part = user / "content/parts" / name
+                assert_no_reparse(part)
+                if not part.is_file() or sha256_file(part) != expected:
+                    break
+                extra[part] = expected
+            if len(extra) != len(recorded):
+                continue
+        checks.update(extra)
+        checks[pose / entry["file"]] = entry["sha256"]
+        ready.append(entry)
+    ctx["registrationOnly"] = True
+    ctx["registrationChecks"] = checks
+    ctx["registrationPlan"] = ready
+    ctx["canRepair"] = bool(ready)
+    if ready:
+        if not ctx["canInstall"]:
+            ctx["status"] = "需修复"
+        ctx["message"] += f" “修复”仅补回 {len(ready)} 套现有姿态登记，保留已装模型、语音和版本。"
+    elif not ctx["canInstall"]:
+        ctx["message"] += " 没有能安全补登的现有姿态，请使用匹配的安装包。"
+
+
+def repair_registrations(ctx):
+    """Only config.toml may change. No reads of the selected pack's asset payloads."""
+    app, state = ctx["app"], ctx["stateDir"]
+    checks, entries = ctx["registrationChecks"], ctx["registrationPlan"]
+    if not entries or not ctx.get("canRepair"):
+        raise ManagerError("没有可安全补登的姿态。")
+    if sha256_file(ctx["packPath"]) != ctx["packSha256"]:
+        raise ManagerError("离线包在检测后发生变化，请重新检测。")
+    for path, digest in checks.items():
+        assert_no_reparse(path)
+        if (sha256_file(path) if path.is_file() else None) != digest:
+            raise ManagerError(f"{path.name} 在检测后发生变化，请重新检测。")
+    rel = "Runtime/Native/SponsorPose/pose-retarget/config.toml"
+    path = app / "Data" / rel
+    raw = path.read_bytes()
+    if sha256_bytes(raw) != checks[path]:
+        raise ManagerError("姿态登记表已变化，请重新检测。")
+    original = tomllib.loads(raw.decode("utf-8-sig")).get("profiles", [])
+    for entry in entries:
+        raw = update_config_toml_bytes(raw, entry["file"], entry["sha256"])
+    final = tomllib.loads(raw.decode("utf-8-sig"))["profiles"]
+    if len(final) != len(original) + len(entries) or any(item not in final for item in original):
+        raise ManagerError("补登计划与现有登记冲突，请重新检测。")
+    if running_game_processes():
+        raise ManagerError("请先完全退出游戏和启动器。")
+    backup = apply_transaction(app, state, "repair", {rel: raw}, ctx["receipt"], {**checks, **ctx["shared"]})
+    msg = f"已补回 {len(entries)} 套现有姿态登记。模型、语音和安装版本保持原样。"
+    return {
+        "ok": True, "status": "完成", "message": msg, "app": str(app),
+        "gameVersion": ctx["gameVersion"], "installedVersion": ctx["installedVersion"],
+        "packageVersion": ctx["packageVersion"], "canInstall": ctx["canInstall"],
+        "canRepair": False, "canUndo": True, "canUninstall": ctx["canUninstall"],
+        "items": [], "logs": [msg, "、".join(e["file"] for e in entries), f"备份保存在 {backup}"],
+    }
 
 
 def _append_voice_row(
@@ -2348,6 +2498,10 @@ def apply_transaction(
         if new_receipt is not None
         else None
     )
+    if (action == "repair" and set(data_ops) == {"Runtime/Native/SponsorPose/pose-retarget/config.toml"}
+            and new_receipt == read_receipt(state_dir)):
+        # A registration-only transaction must preserve even legacy receipt formatting.
+        receipt_bytes = receipt_path.read_bytes() if receipt_path.is_file() else None
     if receipt_bytes is None:
         if receipt_path.exists():
             effective.append(("state", "receipt.json", receipt_path, None))
@@ -2481,6 +2635,8 @@ def do_install_or_repair(ctx: dict[str, Any], action: str) -> dict[str, Any]:
         raise ManagerError(ctx["message"] or "当前状态不可执行安装或更新。")
     if action == "repair" and not ctx["canRepair"]:
         raise ManagerError(ctx["message"] or "当前状态无需修复或不可执行修复。")
+    if action == "repair" and ctx.get("registrationOnly"):
+        return repair_registrations(ctx)
 
     app: Path = ctx["app"]
     data_dir = app / "Data"
@@ -2502,42 +2658,36 @@ def do_install_or_repair(ctx: dict[str, Any], action: str) -> dict[str, Any]:
 
     # 1. Skin staging if needed
     existing_rows = list(ctx["userSkinsRows"])
-    skin_staged = False
     if ctx["needsSkinStage"]:
         if ctx["runtimeMode"] != "full":
-            if action == "repair" and (ctx["needsPoseWrite"] or ctx.get("unregisteredPeers")):
-                logs.append("新版本兼容模式：保留现有外观文件，仅恢复姿态登记与语音配置。")
-            else:
-                raise ManagerError(f"当前基米 {ctx['gameVersion']} 尚未收录导入模块，无法执行模型重导入。")
-        else:
-            if ctx["gameDir"] is None:
-                raise ManagerError("缺少有效的游戏本体目录（nightreign.exe / oo2core_9_win64.dll），无法执行导入。")
-            logs.append(f"在隔离目录执行第 {target_slot + 1} 格（{model}）原生导入与哈希核对…")
-            staged_files, new_row = stage_skin_import(
-                app=app,
-                import_dll_name=ctx["importDllName"],
-                game_dir=ctx["gameDir"],
-                pack_path=pack_path,
-                manifest=manifest,
-                target_slot=target_slot,
-            )
-            # Safety check: if existing material file exists with different hash and referenced by other skins, refuse
-            other_rows = [r for r in existing_rows if r["slot"] != target_slot]
-            for m in skin_meta.get("materials", []):
-                rel = f"Skins/_user/materials/{m['key']}.matbin"
-                mp = data_dir / rel
-                if mp.is_file() and sha256_file(mp) != m["sha256"]:
-                    used_by_other = any(
-                        om.get("key") == m["key"] for r in other_rows for om in r.get("materials", [])
-                    )
-                    if used_by_other:
-                        raise ManagerError(f"材质 {m['key']}.matbin 已被其他皮肤以不同内容占用，停止写入。")
+            raise ManagerError(f"当前基米 {ctx['gameVersion']} 尚未收录导入模块，无法执行模型重导入。")
+        if ctx["gameDir"] is None:
+            raise ManagerError("缺少有效的游戏本体目录（nightreign.exe / oo2core_9_win64.dll），无法执行导入。")
+        logs.append(f"在隔离目录执行第 {target_slot + 1} 格（{model}）原生导入与哈希核对…")
+        staged_files, new_row = stage_skin_import(
+            app=app,
+            import_dll_name=ctx["importDllName"],
+            game_dir=ctx["gameDir"],
+            pack_path=pack_path,
+            manifest=manifest,
+            target_slot=target_slot,
+        )
+        # Safety check: if existing material file exists with different hash and referenced by other skins, refuse
+        other_rows = [r for r in existing_rows if r["slot"] != target_slot]
+        for m in skin_meta.get("materials", []):
+            rel = f"Skins/_user/materials/{m['key']}.matbin"
+            mp = data_dir / rel
+            if mp.is_file() and sha256_file(mp) != m["sha256"]:
+                used_by_other = any(
+                    om.get("key") == m["key"] for r in other_rows for om in r.get("materials", [])
+                )
+                if used_by_other:
+                    raise ManagerError(f"材质 {m['key']}.matbin 已被其他皮肤以不同内容占用，停止写入。")
 
-            data_ops.update(staged_files)
-            updated_rows = [*other_rows, new_row]
-            data_ops["Skins/_user/user-skins.json"] = encode_user_skins(updated_rows, ctx["userSkinsDoc"])
-            skin_staged = True
-            logs.append(f"第 {target_slot + 1} 格（{model}）8 个部件、材质与表情文件全部通过签名校验。")
+        data_ops.update(staged_files)
+        updated_rows = [*other_rows, new_row]
+        data_ops["Skins/_user/user-skins.json"] = encode_user_skins(updated_rows, ctx["userSkinsDoc"])
+        logs.append(f"第 {target_slot + 1} 格（{model}）8 个部件、材质与表情文件全部通过签名校验。")
     else:
         logs.append(f"第 {target_slot + 1} 格（{model}）外观与表情文件均已完整，跳过重复写入。")
 
@@ -2562,7 +2712,7 @@ def do_install_or_repair(ctx: dict[str, Any], action: str) -> dict[str, Any]:
         pose_sha = sha256_file(data_dir / pose_rel)
         logs.append("Gemini皮肤姿态配置与 config.toml 已一致，保持原样。")
 
-    peers = (ctx.get("unregisteredPeers") or []) if action == "repair" else []
+    peers = (ctx.get("unregisteredPeers") or []) if action == "repair" or ctx.get("registrationPlan") else []
     if peers:
         for peer in peers:
             cur_cfg_bytes = update_config_toml_bytes(cur_cfg_bytes, peer["file"], peer["sha256"])
@@ -2608,11 +2758,6 @@ def do_install_or_repair(ctx: dict[str, Any], action: str) -> dict[str, Any]:
 
     # Build receipt
     expected_slot = skin_meta["slots"][str(target_slot)]
-    receipt_version = (
-        manifest["version"]
-        if (skin_staged or not ctx["needsSkinStage"])
-        else (ctx["receipt"].get("version", manifest["version"]) if ctx["receipt"] else ctx["installedVersion"])
-    )
     receipt = {
         "schema": "GeminiSkin.Receipt.v1",
         "product": PRODUCT,
@@ -2620,7 +2765,7 @@ def do_install_or_repair(ctx: dict[str, Any], action: str) -> dict[str, Any]:
         "app": str(app),
         "releaseId": ctx["releaseId"],
         "launcherVersion": ctx["launcherVersion"],
-        "version": receipt_version,
+        "version": manifest["version"],
         "variant": manifest.get("variant", "astral-inlay"),
         "packSha256": ctx["packSha256"],
         "slot": target_slot,
@@ -2909,6 +3054,7 @@ def format_check_report(ctx: dict[str, Any]) -> dict[str, Any]:
         "voiceAvailable": bool((ctx.get("manifest") or {}).get("voice", {}).get("enabled")),
         "canInstall": bool(ctx["canInstall"]),
         "canRepair": bool(ctx["canRepair"]),
+        "registrationOnly": bool(ctx.get("registrationOnly") and ctx["canRepair"]),
         "canUninstall": bool(ctx["canUninstall"]),
         "canUndo": bool(ctx["canUndo"]),
         "items": ctx["items"],

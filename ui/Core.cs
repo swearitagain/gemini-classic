@@ -41,6 +41,7 @@ internal class Report {
     public bool writeBlocked {get;set;}
     public bool canInstall {get;set;}
     public bool canRepair {get;set;}
+    public bool registrationOnly {get;set;}
     public bool canUninstall {get;set;}
     public bool canUndo {get;set;}
     public Row[] items {get;set;}

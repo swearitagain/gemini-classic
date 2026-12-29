@@ -1,0 +1,138 @@
+{
+  "archive": "Gemini皮肤_安装管理器_v1.0.3.zip",
+  "size": 102478780,
+  "sha256": "9e80da0ffad9699d8477ef32a1313c27d0c5c6bfaeec8682255d90be9657befa",
+  "programs": [
+    {
+      "path": "Bridge.exe",
+      "bytes": 7168,
+      "sha256": "e04891b6458faa7a61ad966cf8dfebdec48cedfadbb3dd5508831672759adf50"
+    },
+    {
+      "path": "Gemini皮肤管理器.exe",
+      "bytes": 64512,
+      "sha256": "a19a2db613f06dcc069255c0f49f060f7431da906687dd8a1a82f876313faecf"
+    },
+    {
+      "path": "Import11.dll",
+      "bytes": 5632,
+      "sha256": "f2a8e91178428a201bcc8a88ed16556650ebcb77a2c1f94c3e62a35ac6cd4aa8"
+    },
+    {
+      "path": "Import8.dll",
+      "bytes": 5632,
+      "sha256": "2b70ee244c9b67a41e6fc7bc2a5311f964ce5d83668e7c4f63f83420607fe152"
+    },
+    {
+      "path": "Import9.dll",
+      "bytes": 5632,
+      "sha256": "2849f7b5bc7d70086e48532a549bc0dc6b8945d3442826c531fae8ac9e7e6a65"
+    },
+    {
+      "path": "manager.py",
+      "bytes": 144729,
+      "sha256": "7c484194307831b42e5186c3f2f6721e54d0e31545db6a69f5ff0f5bb8c9895c"
+    },
+    {
+      "path": "runtime/_bz2.pyd",
+      "bytes": 72704,
+      "sha256": "e4ccb379972dba1a7ce2560c87507dc530a468eff77973e44dd7a1a3bf366739"
+    },
+    {
+      "path": "runtime/_ctypes.pyd",
+      "bytes": 130560,
+      "sha256": "2fb88a934b50dd0bcafbe130f867b97a0d484b2eda7271926456d1775194f397"
+    },
+    {
+      "path": "runtime/_decimal.pyd",
+      "bytes": 276480,
+      "sha256": "ced688faef8575f3b713ea6b27de175372eb3f7e7ffe7606a507252216299db8"
+    },
+    {
+      "path": "runtime/_hashlib.pyd",
+      "bytes": 55296,
+      "sha256": "f995ddf15b34153f7d927e5e9bdb892c74a48d1c76d6c8f74070593f4f550805"
+    },
+    {
+      "path": "runtime/_lzma.pyd",
+      "bytes": 152576,
+      "sha256": "92f194ca186564da9c019d8fad56bdfbe82a7d90c6753b9b8ac8739d6573510b"
+    },
+    {
+      "path": "runtime/_queue.pyd",
+      "bytes": 23040,
+      "sha256": "ecb535ac22f61e29b330a97290152eb72c0275b179173f8c016beed0a464d8d2"
+    },
+    {
+      "path": "runtime/_socket.pyd",
+      "bytes": 72704,
+      "sha256": "1d97d61583ee8657f1d07efa04770dd1999993379beb6a421b72dfaffad59a47"
+    },
+    {
+      "path": "runtime/_zstd.pyd",
+      "bytes": 489472,
+      "sha256": "c7345f2d6a1b399286932552e58a24cf1343b57d9c25b85e98f00ca2188d3958"
+    },
+    {
+      "path": "runtime/libcrypto-3-x64.dll",
+      "bytes": 7976960,
+      "sha256": "80822f86d67a9bbd36d67a238421987943f0015278a7abcd7e58d39e2fddf55c"
+    },
+    {
+      "path": "runtime/libffi-8.dll",
+      "bytes": 28160,
+      "sha256": "f9901194a0e2aba651000e40b3d7744325c9bce5b27c61b2e73664f460272a9c"
+    },
+    {
+      "path": "runtime/python.exe",
+      "bytes": 91648,
+      "sha256": "e74d7188dacf7e45e19e8a2299745a7aaf4f0c540083d94e088b9878956a22b9"
+    },
+    {
+      "path": "runtime/python3.dll",
+      "bytes": 59392,
+      "sha256": "cdd15225c52911865e07a6beafae1e696c544845f5d76f5d9d1052fafa1bd0b2"
+    },
+    {
+      "path": "runtime/python314.dll",
+      "bytes": 6562304,
+      "sha256": "678e3a28bbaf3e08d76b9f1f25575253e8b3824c8887acb8d19c4a5128ec9886"
+    },
+    {
+      "path": "runtime/select.pyd",
+      "bytes": 18944,
+      "sha256": "27ed6669e2592ce4db3ea0fbf094d056003646f247e929ceb18174de9855bcd8"
+    },
+    {
+      "path": "runtime/unicodedata.pyd",
+      "bytes": 743936,
+      "sha256": "8326fc425742da9de92e5309f241fae13afbb4d8d13bf83ab05534d0892776be"
+    },
+    {
+      "path": "runtime/vcruntime140.dll",
+      "bytes": 124544,
+      "sha256": "d5e4d9a3e835fa679450145d6a7d94e36573a509317111904d9b3712c30d9066"
+    },
+    {
+      "path": "runtime/vcruntime140_1.dll",
+      "bytes": 49792,
+      "sha256": "1f2d41c4aa5db0bc33ebf7b66d72943a817d7ce6cbe880502a9403823633093f"
+    },
+    {
+      "path": "runtime/zlib1.dll",
+      "bytes": 134144,
+      "sha256": "76828f023f90a417632519c8f24f5af8999b4e598ffd5ddf4a1eae04a5744231"
+    }
+  ],
+  "payload": "3d9f55ebcefec2ae506e27ecf28146a0ce0f3628e613019381bd5434e4590bc3",
+  "fileCount": 32,
+  "githubArchive": "Gemini-Skin-Full-v1.0.3.zip",
+  "toolOnly": {
+    "archive": "Gemini-Skin-Manager-ToolOnly-v1.0.3.zip",
+    "sha256": "ff03634377615e60911475ec87374e29eff5f7cd0e5507c08028ed4ac553f34f"
+  },
+  "runtimeLibrary": {
+    "path": "runtime/python314.zip",
+    "sha256": "bb78114f3f737c2bbd45bfb529fd9068f450a3fc101023193e3ee8d8d5302a90"
+  }
+}
