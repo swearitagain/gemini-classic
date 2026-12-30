@@ -1,12 +1,12 @@
-# Gemini 经典装 1.0.4
+# Gemini 经典装 1.0.5
 
-**[GitHub 下载完整 ZIP](https://github.com/swearitagain/gemini-classic/releases/download/v1.0.4/Gemini-Skin-Full-v1.0.4.zip)　·　[夸克网盘下载](https://pan.quark.cn/s/82696c11e147)**　·　[版本说明与校验文件](https://github.com/swearitagain/gemini-classic/releases/tag/v1.0.4)
+**[GitHub 下载完整 ZIP](https://github.com/swearitagain/gemini-classic/releases/download/v1.0.5/Gemini-Skin-Full-v1.0.5.zip)　·　[夸克网盘下载](https://pan.quark.cn/s/82696c11e147)**　·　[版本说明与校验文件](https://github.com/swearitagain/gemini-classic/releases/tag/v1.0.5)
 
-Windows x64 完整安装包约 97.6 MiB。两处下载内容相同。管理器支持基米 2.8.2 beta8、beta9、beta11、beta13 和启动器 1.3.3 至 1.3.7。
+Windows x64 完整安装包约 97.6 MiB。两处下载内容相同。beta14 与启动器 1.3.9 已通过安装、修复、升级及撤销回归。
 
-**1.0.4 新增基米 2.8.2 beta13 的全新安装和损坏模型修复支持。** 外观、十节猫尾、动态表情、星饰与 56 句语音均沿用 1.0.3。已装 1.0.3 时可原槽升级，校验完好的模型无需重新导入。ToolOnly 仅含管理器，适合已有签名皮肤包的玩家。
+**1.0.5 不再仅因基米或启动器版本未收录而拒绝全新安装、损坏模型重建。** 新环境会先在临时目录实际调用原生导入，全部结果通过签名清单核验后才写入。导入失败、签名无效、文件损坏或冲突仍会停止。外观、十节猫尾、动态表情、星饰与 56 句语音和 1.0.4 相同。已装 1.0.4 可原槽升级，原身高和穿搭设置不变。ToolOnly 仅含管理器。
 
-[工坊版说明](workshop/README.md) · [程序文件与校验值](workshop/contents-v1.0.4.json) · [构建与测试](docs/build.md)
+[工坊版说明](workshop/README.md) · [程序文件与校验值](workshop/contents-v1.0.5.json) · [构建与测试](docs/build.md)
 
 ## 怎么安装
 

@@ -35,6 +35,7 @@ BRIDGE_EXE = ROOT / "Bridge.exe"
 # Published skin payloads only. Installer revisions and launcher versions are independent.
 # Identity is the signed .ccpack/.gmpack itself, not an outer ZIP or an EXE.
 PUBLISHED_PACKS = {
+    "1.0.5": "37102f1d829d15959305ea7bc0c34efd2a045199dfa77be75bf64b9d67968e7c",
     "0.3.5": "57926037c6e0fa35636996af4ec7e5cf3137a25979b98a79170b371bcbd4f42c",
     "1.0.0": "9bfa82afb6cac9c3c8803b6cdbe6bfe69b7f72b5f590d26f03bfd78c72f9c8a1",
     "1.0.1": "f37ec6d77f5aa8e46e928cb1a2762560afc83be2ecf53cd4f5452dd68008014d",
@@ -249,6 +250,48 @@ def check_nrvoice_bytes(raw: bytes, expected_id: int, expected_label: str) -> di
             raise ManagerError(f"语音包条目 {i} 校验失败。")
         media_ids.add(mid)
     return {"id": vid, "label": label, "count": count, "mediaIds": media_ids}
+
+
+def native_import_plan(app: Path, release_id: str, manifest: dict) -> dict:
+    """Select a known adapter, not a version permission. Imports still stage and verify all signed outputs."""
+    runtimes, launchers = import_support(manifest)
+    legacy = manifest.get("supportedVersions", {})
+    if not runtimes or not launchers:
+        runtimes = {r: {k: v for k, v in files.items() if k.startswith("Data/")}
+                    for r, files in legacy.items()}
+        launchers = {r: {"files": {k: v for k, v in files.items() if not k.startswith("Data/")},
+                         "importDll": IMPORT_DLL_BY_RELEASE[r]}
+                     for r, files in legacy.items() if r in IMPORT_DLL_BY_RELEASE}
+    errors = []
+    expected = runtimes.get(release_id, {})
+    required = ("Data/Runtime/Native/WardrobePanel/WardrobePanel.dll",
+                "Data/Runtime/Native/SponsorPose/NR-PoseRetarget.dll")
+    for rel in set(required) | set(expected):
+        fp = app / rel
+        assert_no_reparse(fp)
+        if not fp.is_file():
+            errors.append(f"缺少整合包运行库 {Path(rel).name}")
+        elif rel in expected and sha256_file(fp) != expected[rel]:
+            errors.append(f"已知版本运行库校验不符：{Path(rel).name}")
+    hashes = {}
+    for name in ("NightreignModLauncher.Core.dll", "NightreignModLauncher.Infrastructure.dll", "coreclr.dll"):
+        fp = app / name
+        assert_no_reparse(fp)
+        if not fp.is_file():
+            errors.append(f"缺少启动器核心文件：{name}")
+        else:
+            hashes[name] = sha256_file(fp)
+    matched = next(((ver, meta) for ver, meta in launchers.items() if meta.get("files") == hashes), None)
+    launcher = matched[0] if matched else None
+    adapter = matched[1].get("importDll") if matched else "Import11.dll"
+    if adapter not in IMPORT_DLL_BY_RELEASE.values():
+        raise ManagerError("离线包指定了未知导入模块。")
+    fp = ROOT / adapter
+    assert_no_reparse(fp)
+    if not fp.is_file():
+        errors.append(f"管理器缺少对应导入模块：{adapter}")
+    return {"errors": errors, "launcherVersion": launcher, "importDllName": adapter,
+            "runtimeMode": "full" if release_id in runtimes and matched else "probe"}
 
 
 def inspect_pack(pack_path: Path, *, allow_development: bool = False) -> tuple[dict[str, Any], str]:
@@ -1372,71 +1415,10 @@ def analyze(
     ctx["releaseId"] = release_id
     ctx["gameVersion"] = DISPLAY_VERSION_BY_RELEASE.get(release_id, release_id or "未知版本")
 
-    supported_runtimes, supported_launchers = import_support(manifest)
-    version_errors = []
-    matched_launcher = None
-    matched_import_dll = None
-
-    if supported_runtimes and supported_launchers:
-        if release_id not in supported_runtimes:
-            version_errors.append(f"当前基米整合包版本 {release_id or '未知'} 不在支持列表（已适配 beta8 / beta9 / beta11 / beta13）")
-        else:
-            for rel_dll, expected_hash in supported_runtimes[release_id].items():
-                fp = app / rel_dll
-                if not fp.is_file():
-                    version_errors.append(f"缺少整合包运行库 {Path(rel_dll).name}")
-                else:
-                    assert_no_reparse(fp)
-                    if sha256_file(fp) != expected_hash:
-                        version_errors.append(f"整合包运行库校验不符：{Path(rel_dll).name}")
-
-        # Match launcher assemblies against any verified launcher release (1.3.3 -> Import8, 1.3.4 -> Import9, 1.3.5 -> Import11)
-        launcher_missing = []
-        launcher_hashes: dict[str, str] = {}
-        for dll_name in ("NightreignModLauncher.Core.dll", "NightreignModLauncher.Infrastructure.dll", "coreclr.dll"):
-            fp = app / dll_name
-            if not fp.is_file():
-                launcher_missing.append(dll_name)
-            else:
-                assert_no_reparse(fp)
-                launcher_hashes[dll_name] = sha256_file(fp)
-        if launcher_missing:
-            version_errors.append(f"缺少启动器核心文件：{', '.join(launcher_missing)}")
-        else:
-            for lver, lmeta in supported_launchers.items():
-                if lmeta.get("files") == launcher_hashes:
-                    matched_launcher = lver
-                    matched_import_dll = lmeta.get("importDll")
-                    break
-            if matched_launcher is None:
-                version_errors.append("启动器程序集版本不在支持列表（已适配启动器 1.3.3 / 1.3.4 / 1.3.5 / 1.3.6 / 1.3.7）")
-            else:
-                if matched_import_dll not in IMPORT_DLL_BY_RELEASE.values():
-                    raise ManagerError("离线包指定了未知导入模块。")
-                import_dll = ROOT / matched_import_dll
-                assert_no_reparse(import_dll)
-                if not import_dll.is_file():
-                    version_errors.append(f"管理器缺少对应导入模块：{import_dll.name}")
-    else:
-        supported = manifest.get("supportedVersions", {})
-        if release_id not in supported or release_id not in IMPORT_DLL_BY_RELEASE:
-            version_errors.append(f"当前基米版本 {release_id or '未知'} 不在支持列表（已适配 beta8 / beta9 / beta11 / beta13）")
-        else:
-            for rel_dll, expected_hash in supported[release_id].items():
-                fp = app / rel_dll
-                if not fp.is_file():
-                    version_errors.append(f"缺少运行库 {rel_dll}")
-                else:
-                    assert_no_reparse(fp)
-                    if sha256_file(fp) != expected_hash:
-                        version_errors.append(f"运行库校验不符：{Path(rel_dll).name}")
-            matched_import_dll = IMPORT_DLL_BY_RELEASE[release_id]
-            import_dll = ROOT / matched_import_dll
-            if not import_dll.is_file():
-                version_errors.append(f"管理器缺少对应导入模块：{import_dll.name}")
-
-    ctx["launcherVersion"] = matched_launcher
-    ctx["importDllName"] = matched_import_dll
+    import_plan = native_import_plan(app, release_id, manifest)
+    version_errors = import_plan.pop("errors")
+    ctx.update(import_plan)
+    matched_launcher = ctx["launcherVersion"]
 
     userskins_v2 = data_dir / "Runtime" / "Native" / "WardrobePanel" / "UserSkins.v2"
     if not userskins_v2.is_file():
@@ -1463,47 +1445,30 @@ def analyze(
         game_dir_err = "缺少 settings-v1.json（请先启动一次基米启动器绑定游戏目录）"
     ctx["gameDir"] = game_dir
 
+    # An unfamiliar version is not a failure. Missing/changed known components are.
+    if not version_errors and ctx["runtimeMode"] == "probe":
+        pose_cfg_path_probe = data_dir / "Runtime/Native/SponsorPose/pose-retarget/config.toml"
+        try:
+            parse_pose_config(pose_cfg_path_probe)
+            read_user_skins(data_dir / "Skins/_user/user-skins.json")
+        except (ManagerError, OSError, ValueError) as exc:
+            version_errors.append(f"衣柜或姿态配置无法读取：{exc}")
     if version_errors:
-        # Check whether structural schemas are still compatible for cross-version pose/voice repair (e.g. beta10+)
-        pose_cfg_path_probe = data_dir / "Runtime" / "Native" / "SponsorPose" / "pose-retarget" / "config.toml"
-        schema_compatible = False
-        if userskins_v2.is_file() and pose_cfg_path_probe.is_file():
-            try:
-                parse_pose_config(pose_cfg_path_probe)
-                read_user_skins(data_dir / "Skins" / "_user" / "user-skins.json")
-                schema_compatible = True
-            except ManagerError:
-                schema_compatible = False
-        if not schema_compatible:
-            ctx["fatalBlock"] = True
-            ctx["items"].append({"name": "游戏版本", "state": "不支持", "detail": "；".join(version_errors)})
-            ctx["items"].append({"name": "恢复备份", "state": "就绪" if can_undo else "无", "detail": undo_detail})
-            ctx["status"] = "版本不支持"
-            ctx["message"] = version_errors[0]
-            ctx["ok"] = can_undo
-            return ctx
-        ctx["runtimeMode"] = "compat"
-        ctx["items"].append(
-            {
-                "name": "游戏版本",
-                "state": "待检查",
-                "detail": (
-                    f"基米 {ctx['gameVersion']}（新版本兼容模式：支持检测与修复姿态登记/语音；"
-                    "如需重新导入外观部件请等待新版管理器适配）"
-                ),
-            }
-        )
+        ctx["fatalBlock"] = True
+        ctx["items"].append({"name": "运行环境", "state": "异常", "detail": "；".join(version_errors)})
+        ctx["items"].append({"name": "恢复备份", "state": "就绪" if can_undo else "无", "detail": undo_detail})
+        ctx["status"] = "运行环境异常"
+        ctx["message"] = version_errors[0]
+        ctx["ok"] = can_undo
+        return ctx
+    l_note = f" / 启动器 {matched_launcher}" if matched_launcher else ""
+    gd_note = " · 游戏本体目录已定位" if game_dir else f" · 注意：{game_dir_err}"
+    if ctx["runtimeMode"] == "probe":
+        detail = (f"基米 {ctx['gameVersion']}{l_note} · 可尝试安装/修复；写入前先在临时目录调用原生导入，"
+                  "仅在生成结果全部通过签名哈希校验后写入，失败不改现有皮肤" + gd_note)
     else:
-        ctx["runtimeMode"] = "full"
-        l_note = f" / 启动器 {matched_launcher}" if matched_launcher else ""
-        gd_note = " · 游戏本体目录已定位" if game_dir else f" · 注意：{game_dir_err}"
-        ctx["items"].append(
-            {
-                "name": "游戏版本",
-                "state": "正常" if game_dir else "待检查",
-                "detail": f"基米 {ctx['gameVersion']}{l_note} · 核心运行库校验通过 · 支持 30 个自制槽位{gd_note}",
-            }
-        )
+        detail = f"基米 {ctx['gameVersion']}{l_note} · 核心运行库校验通过 · 支持 30 个自制槽位{gd_note}"
+    ctx["items"].append({"name": "游戏版本", "state": "正常" if game_dir else "待检查", "detail": detail})
 
     # 4. Process status row
     if running:
@@ -1739,7 +1704,7 @@ def analyze(
         )
         ctx["items"].append({"name": "恢复备份", "state": "就绪" if can_undo else "无", "detail": undo_detail})
 
-        if ctx["runtimeMode"] != "full":
+        if ctx["runtimeMode"] not in ("full", "probe"):
             ctx["status"] = "版本不支持"
             ctx["message"] = f"当前基米版本（{ctx['gameVersion']}）尚未收录导入模块，暂不支持全新安装，请等待新版管理器适配。"
             ctx["canInstall"] = False
@@ -2103,7 +2068,7 @@ def analyze(
             "如需回退请点击「撤销上次变更」或先卸载。"
         )
     elif is_upgrade:
-        if ctx["needsSkinStage"] and ctx["runtimeMode"] != "full":
+        if ctx["needsSkinStage"] and ctx["runtimeMode"] not in ("full", "probe"):
             ctx["canInstall"] = False
             ctx["canRepair"] = False
             ctx["status"] = "版本不支持"
@@ -2124,7 +2089,7 @@ def analyze(
         # Same version
         any_corrupt = ctx["skinCorrupt"] or ctx["poseCorrupt"] or voice_corrupt or bool(unregistered_peers)
         if any_corrupt:
-            if ctx["needsSkinStage"] and ctx["runtimeMode"] != "full":
+            if ctx["needsSkinStage"] and ctx["runtimeMode"] not in ("full", "probe"):
                 ctx["canRepair"] = False
                 ctx["status"] = "版本不支持"
                 ctx["message"] = f"外观部件受损且当前基米 {ctx['gameVersion']} 尚未收录导入模块，请等待新版管理器适配后再重建外观。"
@@ -2161,7 +2126,7 @@ def analyze(
             ctx["canInstall"] = False
             ctx["canRepair"] = False
             ctx["status"] = "已安装"
-            compat_tail = "（新版本兼容模式核验通过）" if ctx["runtimeMode"] != "full" else ""
+            compat_tail = "（资源校验通过；新导入会先隔离验证）" if ctx["runtimeMode"] == "probe" else ""
             ctx["message"] = (
                 f"「{PRODUCT}」v{manifest['version']} 已完整安装于第 {slot + 1} 格（{model}），全部受管文件校验通过{compat_tail}。"
                 "当前为离线管理模式，如需新版请选择 .gmpack 离线更新包。"
@@ -2668,7 +2633,7 @@ def do_install_or_repair(ctx: dict[str, Any], action: str) -> dict[str, Any]:
     # 1. Skin staging if needed
     existing_rows = list(ctx["userSkinsRows"])
     if ctx["needsSkinStage"]:
-        if ctx["runtimeMode"] != "full":
+        if ctx["runtimeMode"] not in ("full", "probe"):
             raise ManagerError(f"当前基米 {ctx['gameVersion']} 尚未收录导入模块，无法执行模型重导入。")
         if ctx["gameDir"] is None:
             raise ManagerError("缺少有效的游戏本体目录（nightreign.exe / oo2core_9_win64.dll），无法执行导入。")

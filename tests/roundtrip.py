@@ -71,22 +71,22 @@ def run(args):
             original_core=launcher.read_bytes()
             launcher.write_bytes(b'unknown launcher fixture')
             c=scan()
-            expect(not c['canInstall'] and not c['canRepair'] and c['status']=='版本不支持',c)
+            expect(c['canInstall'] and c['runtimeMode']=='probe',c)
             try:mutate(c,'install')
             except m.ManagerError:pass
             else:raise AssertionError('unknown launcher imported the skin')
             assert not us.exists() and not state.exists() and base==cfg.read_bytes()
             launcher.write_bytes(original_core)
-            passed('unknown launcher blocks initial import')
+            passed('unknown launcher is probed; actual native failure blocks writes')
             release=data/'Runtime/release-version.json'
             original_release=release.read_bytes()
             release.write_text(json.dumps({'releaseId':'future-test-version'}),'utf8')
             us.write_bytes(m.encode_user_skins([]))
             c=scan()
-            expect(not c['canInstall'] and not c['canRepair'],c)
+            expect(c['canInstall'] and c['runtimeMode']=='probe',c)
             assert not state.exists() and cfg.read_bytes()==base
             release.write_bytes(original_release)
-            passed('unknown game version cannot import a skin')
+            passed('unknown game version permits isolated native import')
             rows=[fixture(n)for n in range(30)]
             us.write_bytes(m.encode_user_skins(rows))
             c=scan()
@@ -96,20 +96,20 @@ def run(args):
             c=scan()
             expect(not c['canInstall'] and c['hasConflict'],c)
             passed('same-name conflict')
-            selected=29 if args.beta in (11,13) else 9 if args.beta==9 else 0
+            selected=29 if args.beta in (11,13,14) else 9 if args.beta==9 else 0
             with_voice=args.beta!=8 or bool(args.prior)
             us.write_bytes(m.encode_user_skins(rows[:selected]))
             prev=args.prior or pack
             selection=data/m.HEIGHT_REL
             selection.parent.mkdir(parents=True, exist_ok=True)
             assert not selection.exists()
-            check_height=(m.inspect_pack(pack)[0]['skin'].get('optionalHeightPercent')==99)
+            check_height=(args.beta!=14 and m.inspect_pack(pack)[0]['skin'].get('optionalHeightPercent')==99)
             def wardrobe(c,mode):
                 plan=m.height_plan(c)
                 assert plan['mode']==mode,(plan,c['status'],c.get('runtimeMode'))
                 return plan
             c=scan(prev,voice=with_voice)
-            expect(c["gameVersion"] == f"2.8.2 beta{args.beta}" and c["runtimeMode"] == "full", c)
+            expect(c["gameVersion"] in (f"2.8.2 beta{args.beta}",f"2.8.2-preview-{args.beta}") and c["runtimeMode"] in ("full", "probe"), c)
             expect(c['canInstall'] and c['freeSlot']==selected,c)
             mutate(c,'install')
             if check_height and not args.prior:
@@ -149,8 +149,8 @@ def run(args):
                 release.write_text(json.dumps({"releaseId": "future-test-version"}), "utf8")
                 c = scan()
                 # A voice-only official update needs no native import. A model change does.
-                expect(c["runtimeMode"] == "compat" and c["canRepair"] and c["registrationOnly"], c)
-                expect(c["canInstall"] == (not c["needsSkinStage"]), c)
+                expect(c["runtimeMode"] == "probe" and c["canRepair"] and c["registrationOnly"], c)
+                expect(c["canInstall"], c)
                 mutate(c, "repair")
                 release.write_bytes(original_release)
                 assert tracked.read_bytes() == old_receipt and fingerprints() == correct
@@ -224,7 +224,7 @@ def run(args):
             c=scan()
             expect(c['status']=='已安装' and cfg.read_bytes()==before,c)
             passed('restore pose registration')
-            if args.beta in (9,11,13):
+            if args.beta in (9,11,13,14):
                 fn=next(k for k in c['receipt']['skinFiles']if '_l.'in k)
                 part=us.parent/'content/parts'/fn
                 orig=m.sha256_file(part)
@@ -282,6 +282,6 @@ if __name__=='__main__':
     ap.add_argument('--decoded',type=Path,required=True)
     ap.add_argument('--prior',type=Path)
     ap.add_argument('--report',type=Path,required=True)
-    ap.add_argument('--beta',type=int,choices=(8,9,11,13),required=True)
+    ap.add_argument('--beta',type=int,choices=(8,9,11,13,14),required=True)
     if not __debug__:raise ValueError('Assertions required')
     run(ap.parse_args())

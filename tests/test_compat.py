@@ -14,8 +14,8 @@ spec.loader.exec_module(api)
 
 
 PREVIOUS = "1.0.3"
-CURRENT = "1.0.4"
-EXPECTED = {"0.3.5", "1.0.0", "1.0.1", "1.0.2", "1.0.3", "1.0.4"}
+CURRENT = "1.0.5"
+EXPECTED = {"0.3.5", "1.0.0", "1.0.1", "1.0.2", "1.0.3", "1.0.4", "1.0.5"}
 
 
 class Compatibility(unittest.TestCase):
