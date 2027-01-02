@@ -1,8 +1,8 @@
 # Gemini 经典装 1.0.5
 
-**[GitHub 下载完整 ZIP](https://github.com/swearitagain/gemini-classic/releases/download/v1.0.5/Gemini-Skin-Full-v1.0.5.zip)　·　[夸克网盘下载](https://pan.quark.cn/s/82696c11e147)**　·　[版本说明与校验文件](https://github.com/swearitagain/gemini-classic/releases/tag/v1.0.5)
+**[GitHub 下载完整 ZIP](https://github.com/swearitagain/gemini-classic/releases/download/v1.0.5/Gemini-Skin-Full-v1.0.5.zip)　·　[百度网盘下载](https://pan.baidu.com/s/1HahYU842SS2GvOm94x8S-g?pwd=uk6y)（提取码 `uk6y`）　·　[夸克网盘下载](https://pan.quark.cn/s/bd52ad4af95a)（提取码 `HrK6`）**　·　[版本说明与校验文件](https://github.com/swearitagain/gemini-classic/releases/tag/v1.0.5)
 
-Windows x64 完整安装包约 97.6 MiB。两处下载内容相同。beta14 与启动器 1.3.9 已通过安装、修复、升级及撤销回归。
+Windows x64 完整安装包约 97.6 MiB。三处下载内的全部 32 个皮肤与程序文件逐字节一致（网盘压缩包做了隐蔽命名与防误封封装）。beta14 与启动器 1.3.9 已通过安装、修复、升级及撤销回归。
 
 **1.0.5 不再仅因基米或启动器版本未收录而拒绝全新安装、损坏模型重建。** 新环境会先在临时目录实际调用原生导入，全部结果通过签名清单核验后才写入。导入失败、签名无效、文件损坏或冲突仍会停止。外观、十节猫尾、动态表情、星饰与 56 句语音和 1.0.4 相同。已装 1.0.4 可原槽升级，原身高和穿搭设置不变。ToolOnly 仅含管理器。
 
